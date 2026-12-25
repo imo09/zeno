@@ -70,7 +70,8 @@
   };
 
   /* persone */
-  const COLORI = ['#2F9184', '#C99A4E', '#B4544A', '#4E7FA6', '#7A6AA8', '#5E8C4A', '#A8656F', '#3E7C8C'];
+  /* toni della palette scuriti quanto basta perché le iniziali bianche si leggano (contrasto almeno 4,50: prove/contrasti.js) */
+  const COLORI = ['#2A8377', '#916F38', '#B4544A', '#4B7A9F', '#7A6AA8', '#567F43', '#A5636D', '#3E7C8C'];
   U.colore = (id) => { let h = 0; String(id || '').split('').forEach((c) => { h = (h * 31 + c.charCodeAt(0)) >>> 0; }); return COLORI[h % COLORI.length]; };
   U.iniziali = (nome) => String(nome || '?').trim().split(/\s+/).slice(0, 2).map((p) => p[0] || '').join('').toUpperCase() || '?';
 

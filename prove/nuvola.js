@@ -76,6 +76,27 @@ const seme = Date.now().toString(36);
     const l = await a.evaluate(() => N.D.documenti.elenca('zeno')); uguali(l.length, n0 + 1, 'copia creata');
     const copia = l.find((d) => /ripristino/.test(d.titolo)), bz = await a.evaluate((id) => N.D.zeno.carica(id), copia.id); vero(Object.values(bz.elementi).some((e) => e.nome === 'Cambiato da Bruno'), 'contenuto ripristinato');
   });
+  console.log('Revisione 0.5');
+  await prova('coda: due modifiche ravvicinate alla stessa cella, resta la seconda senza conflitto', async () => {
+    const r = await a.evaluate((x) => { const B = N.Z.aperta, col = B.colonne().find((c) => c.tipo === 'data'); B.invia({ t: 'cella', el: x, col: col.id, v: '2030-01-10' }); B.invia({ t: 'cella', el: x, col: col.id, v: '2030-01-11' }); return { board: B.id, coda: B.coda.length, volo: B.inVolo, col: col.id }; }, el);
+    uguali(r.board, docId, 'board aperta'); uguali(r.coda, 2, 'la seconda non si fonde in quella in viaggio'); uguali(r.volo, 1, 'in viaggio');
+    await attendi(() => a.evaluate(() => !N.Z.aperta.inviando && !N.Z.aperta.coda.length), 'coda svuotata', 8000);
+    const f = await a.evaluate(async (x) => ({ v: (await N.D.zeno.carica(x.id)).celle[x.el + '|' + x.col].v, conf: N.Z.aperta.conflitti.length, rif: N.Z.aperta.nonInviate.length }), { id: docId, el, col: r.col });
+    uguali(f.v, '2030-01-11', 'valore sul server'); uguali(f.conf, 0, 'conflitti'); uguali(f.rif, 0, 'non inviate'); vero(/11\/01\/2030/.test(await a.locator('.zt tr[data-el="' + el + '"]').innerText()), 'valore a schermo');
+  });
+  await prova('le mie attività dalle board, con la scadenza, e file .ics', async () => {
+    await a.goto(SITO + '#/p/mie'); await a.waitForSelector('.mrow', { timeout: 10000 });
+    vero(/Più avanti/.test(await a.locator('details.mie .sez').first().innerText()), 'sezione'); vero(/11\/01\/2030/.test(await a.locator('.mrow').first().innerText()), 'scadenza');
+    const [dl] = await Promise.all([a.waitForEvent('download'), a.locator('[data-c="ics"]').click()]); const t = require('fs').readFileSync(await dl.path(), 'utf8');
+    vero(/BEGIN:VEVENT/.test(t) && /DTSTART;VALUE=DATE:20300111/.test(t) && /DTEND;VALUE=DATE:20300112/.test(t), 'evento nel file');
+  });
+  await prova('board da un modello: struttura copiata, stato e date da zero, identificativi validi', async () => {
+    await a.evaluate((id) => N.Shell.nuovo({ titolo: 'Da modello', modello: id }), docId); await a.waitForFunction(() => document.querySelector('.ztit') && document.querySelector('.ztit').textContent === 'Da modello', null, { timeout: 15000 }); await a.waitForSelector('.zt tr[data-el]', { timeout: 15000 });
+    const r = await a.evaluate(async (id) => { const n = await N.D.zeno.carica(N.Shell.doc.id), o = await N.D.zeno.carica(id), vivi = (b) => Object.values(b.elementi).filter((e) => !e.eliminato).map((e) => e.nome).sort().join('|');
+      return { diversa: N.Shell.doc.id !== id, stessi: vivi(n) === vivi(o), colonne: Object.keys(n.colonne).length === Object.values(o.colonne).filter((c) => !c.eliminato).length, celle: Object.keys(n.celle).length, storico: n.storico.length,
+        id: ['gruppi', 'colonne', 'elementi'].every((t) => Object.keys(n[t]).every((k) => /^[A-Za-z0-9_-]{1,64}$/.test(k) && !o[t][k])) }; }, docId);
+    vero(r.diversa && r.stessi && r.colonne, 'struttura: ' + JSON.stringify(r)); uguali(r.celle, 0, 'stato, owner e date non copiati'); uguali(r.storico, 0, 'log vuoto'); vero(r.id, 'identificativi nuovi e validi');
+  });
   await prova('Esci: torna la schermata di accesso', async () => { await a.evaluate(async () => { await N.D.accesso.esci(); N.Shell.utente = null; N.Shell.vai(''); N.Shell.disegna(); }); await a.waitForSelector('.acard'); uguali(await a.evaluate(() => localStorage.getItem('np:token')), null, 'gettone tolto'); });
 
   await b.close();

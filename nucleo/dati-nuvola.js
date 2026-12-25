@@ -12,6 +12,7 @@
     set(k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { /* */ } }
   };
   const app = () => document.documentElement.dataset.app || '';
+  const norma = (e) => String(e || '').trim().toLowerCase();
   let token = ls.get('np:token'), io = null;
   try { io = JSON.parse(ls.get('np:profilo') || 'null'); } catch (e) { io = null; }
   if (!token) io = null;
@@ -32,15 +33,19 @@
   let asc = [];
   const emetti = (m) => asc.slice().forEach((f) => { try { f(m); } catch (e) { console.error(e); } });
 
+  /* una scrittura che non arriva al server lo dice chiaro, con il rimedio: mai una perdita silenziosa */
+  const LETTURE = ['condivisione.links', 'file.url', 'iris.leggiVersione', 'zeno.avanzamento'];
+  const scrive = (f) => f.indexOf('accesso.') !== 0 && !COPIA.includes(f) && !LETTURE.includes(f);
+  const noRete = (f, causa) => errore('rete', scrive(f) ? 'Non salvato: ' + causa + '. Riprova quando torna la rete.' : causa.charAt(0).toUpperCase() + causa.slice(1) + ': riprova tra poco', { scrittura: scrive(f) });
   async function chiama(f, a) {
     let r;
     try { r = await fetch(API + '/rpc', { method: 'POST', headers: Object.assign({ 'content-type': 'application/json' }, token ? { authorization: 'Bearer ' + token } : {}), body: JSON.stringify({ f, a, app: app(), tab: SCHEDA }) }); }
-    catch (e) { rete(false); throw errore('rete', 'Connessione assente: riprova tra poco'); }
+    catch (e) { rete(false); throw noRete(f, 'connessione assente'); }
     let j = null; try { j = await r.json(); } catch (e) { /* risposta non leggibile */ }
     if (!j || j.errore || !r.ok) {
-      if (!j && r.status >= 500) { rete(false); throw errore('rete', 'Il server non risponde: riprova tra poco'); }
+      if (!j && r.status >= 500) { rete(false); throw noRete(f, 'il server non risponde'); }
       rete(true);
-      const x = (j && j.errore) || { codice: 'server', messaggio: 'Risposta inattesa dal server: riprova tra poco' };
+      const x = (j && j.errore) || { codice: 'server', messaggio: (scrive(f) ? 'Non salvato: risposta inattesa dal server. Riprova tra poco.' : 'Risposta inattesa dal server: riprova tra poco') };
       if (x.codice === 'accesso' && token) scaduta();
       throw errore(x.codice, x.messaggio, x.attesa ? { attesa: x.attesa } : null);
     }
@@ -66,6 +71,7 @@
   function scaduta() {
     token = null; io = null; ls.set('np:token', null); ls.set('np:profilo', null);
     Object.keys(canali).forEach((k) => ferma(canali[k]));
+    KV.chiavi('nv').then((ks) => ks.forEach((k) => KV.del(k).catch(() => { /* */ }))).catch(() => { /* */ });
     if (N.Shell && N.Shell.utente) { N.Shell.utente = null; N.Shell.doc = null; if (N.UI) N.UI.toast('Sessione scaduta: entra di nuovo'); N.Shell.vai(''); N.Shell.disegna(); }
   }
 
@@ -102,6 +108,8 @@
       if (c.fermo) return;
       /* accesso revocato: lo dice a chi ascolta e riprova di rado */
       if (e.code === 4403) { c.tent = ATTESE.length; emetti({ t: 'dati', cosa: 'membri', doc: c.doc }); }
+      /* sessione finita: il controllo dell'utente riporta alla schermata di accesso */
+      if (e.code === 4401) { c.tent = ATTESE.length; D.accesso.utente().catch(() => { /* */ }); }
       riprova(c);
     };
     ws.onerror = () => { /* segue sempre onclose */ };
@@ -133,47 +141,59 @@
   const D = { modo: 'nuvola', RUOLI: P.RUOLI };
   const via = (ns, nomi) => { D[ns] = D[ns] || {}; nomi.forEach((n) => { D[ns][n] = (...a) => rpc(ns + '.' + n, ...a); }); };
   via('rubrica', ['elenca', 'aggiungi', 'rimuovi']);
-  via('documenti', ['elenca', 'apri', 'crea', 'rinomina', 'descrivi', 'tocca', 'elimina', 'ripristina']);
-  via('condivisione', ['membri', 'invita', 'cambiaRuolo', 'rimuovi', 'creaLink', 'links', 'revocaLink', 'usaLink']);
+  via('documenti', ['elenca', 'apri', 'crea', 'rinomina', 'descrivi', 'tocca', 'elimina', 'ripristina', 'distruggi']);
+  via('condivisione', ['membri', 'invita', 'cambiaRuolo', 'rimuovi', 'creaLink', 'links', 'revocaLink', 'usaLink', 'esci']);
   via('zeno', ['carica', 'applica', 'mie', 'avanzamento', 'importa', 'viste', 'salvaVista', 'eliminaVista']);
   via('iris', ['versioni', 'salvaVersione', 'leggiVersione', 'commenti', 'commenta', 'aggiornaCommento']);
   D.zeno.calcola = P.zeno.calcola;
 
   D.accesso = {
-    inviaCodice: (email) => rpc('accesso.inviaCodice', email),
-    async verificaCodice(email, codice) { const r = await rpc('accesso.verificaCodice', email, codice); ricorda(r.profilo, r.token); return r.profilo; },
+    /* il server lega il codice a chi lo ha chiesto: la "richiesta" resta su questo dispositivo (anche se la pagina si ricarica) e accompagna la verifica */
+    async inviaCodice(email) { const r = await rpc('accesso.inviaCodice', email); if (r && r.richiesta) ls.set('np:richiesta', JSON.stringify({ e: norma(email), r: r.richiesta })); return r; },
+    async verificaCodice(email, codice) {
+      let q = null; try { q = JSON.parse(ls.get('np:richiesta') || 'null'); } catch (e) { q = null; }
+      const r = await rpc('accesso.verificaCodice', email, codice, q && q.e === norma(email) ? q.r : ''); ls.set('np:richiesta', null); ricorda(r.profilo, r.token); return r.profilo;
+    },
     async verificaLink(t) { const r = await rpc('accesso.verificaLink', t); ricorda(r.profilo, r.token); return r.profilo; },
     async utente() {
       if (!token) return null;
       try { const p = await chiama('accesso.utente', []); if (!p) { scaduta(); return null; } ricorda(p); return p; }
       catch (e) { if (e.codice === 'rete') return io; if (e.codice === 'accesso') return null; throw e; }
     },
-    async esci() { try { if (token) await chiama('accesso.esci', []); } catch (e) { /* si esce comunque da questo dispositivo */ } await pulisci(); },
+    async esci() {
+      try { if (token) await chiama('accesso.esci', []); }
+      catch (e) { /* si esce comunque da questo dispositivo */ if (e.codice === 'rete' && N.UI) N.UI.toast('Uscito da questo dispositivo. Senza rete la sessione sul server resta valida fino alla scadenza: quando torni online usa "Esci da tutti i dispositivi"', '', null, { durata: 9000 }); }
+      await pulisci();
+    },
+    /* chiude la sessione su ogni dispositivo, compreso questo */
+    async esciOvunque() { await chiama('accesso.esciOvunque', []); await pulisci(); },
     async utentiProva() { return []; },
     async entraProva() { throw errore('accesso', 'Si entra con il codice ricevuto via email'); }
   };
 
   D.profilo = {
     async salva(dati) { const p = await rpc('profilo.salva', dati); ricorda(p); return p; },
+    /* elimina il conto con tutti i propri documenti: chiede di riscrivere l'email, non si annulla */
+    async elimina(conferma) { await rpc('profilo.elimina', conferma); await pulisci(); },
     async leggi(ids) { if (!token) return {}; try { return await rpc('profilo.leggi', ids); } catch (e) { if (e.codice === 'rete' || e.codice === 'accesso') return {}; throw e; } }
   };
 
   /* file: una volta scaricato resta in copia sul dispositivo (un file non cambia mai, a parità di identificativo) */
-  const inVolo = {};
+  const inVolo = {}, kf = (id) => 'nvf:' + (io ? io.id : '') + ':' + id; /* la copia di un file vale solo per chi lo ha scaricato */
   D.file = {
     LIMITE: 5 * 1024 * 1024,
     async carica(docId, dataUrl, nome, tipo) {
       if (U.pesoDataUrl(dataUrl) > D.file.LIMITE) throw errore('peso', 'Il file supera 5 MB');
-      const f = await rpc('file.carica', docId, dataUrl, nome, tipo); KV.set('nvf:' + f.id, dataUrl).catch(() => { /* */ }); return f;
+      const f = await rpc('file.carica', docId, dataUrl, nome, tipo); KV.set(kf(f.id), dataUrl).catch(() => { /* */ }); return f;
     },
     url(id) {
       if (!inVolo[id]) inVolo[id] = (async () => {
-        const c = await KV.get('nvf:' + id).catch(() => null); if (c) return c;
-        const d = await rpc('file.url', id); if (d) KV.set('nvf:' + id, d).catch(() => { /* */ }); return d;
+        const c = await KV.get(kf(id)).catch(() => null); if (c) return c;
+        const d = await rpc('file.url', id); if (d) KV.set(kf(id), d).catch(() => { /* */ }); return d;
       })().finally(() => { delete inVolo[id]; });
       return inVolo[id];
     },
-    async elimina(id) { await rpc('file.elimina', id); KV.del('nvf:' + id).catch(() => { /* */ }); }
+    async elimina(id) { await rpc('file.elimina', id); KV.del(kf(id)).catch(() => { /* */ }); }
   };
 
   /* backup: lo compone l'app, come in modalità prova */

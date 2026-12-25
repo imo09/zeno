@@ -63,7 +63,7 @@
     send: '<path d="M4 12l16-8-6 16-3-7z"/>', redo: '<path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/>',
     bold: '<path d="M7 4h6a3.5 3.5 0 0 1 0 7H7zM7 11h7a3.5 3.5 0 0 1 0 7H7z"/>',
     textL: '<path d="M4 6h16M4 10h10M4 14h16M4 18h10"/>', textC: '<path d="M4 6h16M7 10h10M4 14h16M7 18h10"/>', textR: '<path d="M4 6h16M10 10h10M4 14h16M10 18h10"/>',
-    front: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M4 16V6a2 2 0 0 1 2-2h10"/>', back: '<rect x="4" y="4" width="12" height="12" rx="2"/><path d="M8 20h10a2 2 0 0 0 2-2V8"/>',
+    front: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M4 16V6a2 2 0 0 1 2-2h10"/>', dietro: '<rect x="4" y="4" width="12" height="12" rx="2"/><path d="M8 20h10a2 2 0 0 0 2-2V8"/>',
     grid3: '<rect x="3" y="3" width="5" height="5"/><rect x="10" y="3" width="5" height="5"/><rect x="17" y="3" width="4" height="5"/><rect x="3" y="10" width="5" height="5"/><rect x="10" y="10" width="5" height="5"/><rect x="17" y="10" width="4" height="5"/>',
     keyboard: '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>',
     flip: '<path d="M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/>',
@@ -78,39 +78,77 @@
   };
   UI.ruolo = (r) => ({ proprietario: 'Proprietario', editor: 'Editor', lettore: 'Lettore' }[r] || r);
 
-  /* avvisi brevi, con azione facoltativa (es. Annulla) */
-  UI.toast = (msg, tipo, azione) => {
+  /* avvisi brevi in basso, con azione facoltativa (es. Annulla). Durano 4 secondi, 6 con un'azione (opz.durata, in secondi, per cambiare).
+     Al massimo tre insieme: quando ne arriva un altro esce la notizia più vecchia; un avviso con un'azione resta per tutto il suo tempo. */
+  UI.toast = (msg, tipo, azione, opz) => {
     let box = U.$('#toasts'); if (!box) { box = document.createElement('div'); box.id = 'toasts'; box.setAttribute('role', 'status'); document.body.appendChild(box); }
     const t = document.createElement('div'); t.className = 'toast ' + (tipo || '');
     t.innerHTML = '<span>' + esc(msg) + '</span>' + (azione ? '<button class="tbtn">' + esc(azione.testo) + '</button>' : '');
-    if (azione) t.querySelector('button').onclick = () => { azione.fai(); t.remove(); };
-    box.appendChild(t); setTimeout(() => t.remove(), azione ? 6000 : 3800);
+    if (azione) t.querySelector('button').onclick = () => { t.remove(); azione.fai(); };
+    box.appendChild(t);
+    const vecchie = Array.from(box.children).filter((x) => x !== t && !x.querySelector('.tbtn'));
+    if (box.children.length > 3 && vecchie.length) vecchie[0].remove();
+    setTimeout(() => t.remove(), ((opz || {}).durata || (azione ? 6 : 4)) * 1000);
+    return t;
   };
-  UI.errore = (e) => { console.warn(e); UI.toast(e && e.message ? e.message : 'Operazione non riuscita', 'bad'); };
+  UI.errore = (e) => { console.warn(e); return UI.toast(e && e.message ? e.message : 'Operazione non riuscita', 'bad'); };
 
-  /* finestra modale: contenuto HTML, chiusura con Esc o clic fuori */
+  /* striscia fissa sotto la barra, una alla volta: per ciò che non deve sparire da solo (un salvataggio che non riesce).
+     UI.striscia(testo, [{ testo, fai }], htmlDellaI) la mostra, UI.striscia(null) la toglie. Il guscio la rimette al suo posto a ogni disegno. */
+  let striscia = null;
+  UI.striscia = (testo, azioni, info) => {
+    if (striscia) striscia.remove(); striscia = null; if (!testo) return null;
+    striscia = document.createElement('div'); striscia.id = 'striscia'; striscia.setAttribute('role', 'alert');
+    striscia.innerHTML = UI.ico('alert') + '<span>' + esc(testo) + (info || '') + '</span>' + (azioni || []).map((a, i) => '<button class="btn sm" data-i="' + i + '">' + esc(a.testo) + '</button>').join('');
+    striscia.addEventListener('click', (e) => { const b = e.target.closest('[data-i]'); if (b) azioni[+b.dataset.i].fai(); });
+    UI.posaStriscia(); return striscia;
+  };
+  UI.posaStriscia = () => { if (!striscia) return; const top = U.$('#top'); if (top) top.after(striscia); else document.body.prepend(striscia); };
+
+  /* scelta breve su una riga, al posto del menu a tendina: UI.segmenti('tema', [['chiaro', 'Chiaro'], ...], valore, 'Tema') */
+  UI.segmenti = (nome, opzioni, valore, etichetta) => '<div class="seg" role="radiogroup" data-seg="' + esc(nome) + '" aria-label="' + esc(etichetta || nome) + '">' +
+    opzioni.map(([v, t]) => '<button type="button" role="radio" data-v="' + esc(v) + '" aria-checked="' + (v === valore) + '">' + esc(t) + '</button>').join('') + '</div>';
+  if (typeof document !== 'undefined') document.addEventListener('click', (e) => {
+    const b = e.target.closest && e.target.closest('.seg [data-v]'); if (!b || b.getAttribute('aria-checked') === 'true') return;
+    const g = b.parentNode; U.$$('[data-v]', g).forEach((x) => x.setAttribute('aria-checked', String(x === b)));
+    g.dispatchEvent(new CustomEvent('scelta', { bubbles: true, detail: { nome: g.dataset.seg, valore: b.dataset.v } }));
+  });
+
+  /* elenchi lunghi: i primi n e "Altri N", che si riaccorcia con "Mostra meno". La scelta resta finché la pagina è aperta. */
+  const aperti = new Set();
+  UI.accorcia = (lista, n, chiave) => {
+    if (!lista) return; const voci = Array.from(lista.children), resto = voci.length - n;
+    if (resto < 2) return; /* per una voce sola non vale un pulsante */
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'btn sm link altri';
+    const metti = () => { const tutto = aperti.has(chiave); voci.slice(n).forEach((v) => { v.hidden = !tutto; }); b.textContent = tutto ? 'Mostra meno' : 'Altri ' + resto; b.setAttribute('aria-expanded', String(tutto)); };
+    b.onclick = (e) => { e.preventDefault(); if (aperti.has(chiave)) aperti.delete(chiave); else aperti.add(chiave); metti(); };
+    metti(); lista.after(b);
+  };
+
+  /* finestra modale: contenuto HTML, chiusura con Esc o clic fuori; alla chiusura il fuoco torna dov'era */
   UI.modale = (html, opz) => {
     opz = opz || {};
-    const fondo = document.createElement('div'); fondo.className = 'mfondo';
+    const fondo = document.createElement('div'), prima = document.activeElement; fondo.className = 'mfondo';
     fondo.innerHTML = '<div class="modale ' + (opz.classe || '') + '" role="dialog" aria-modal="true"><button class="mx ib0" data-x aria-label="Chiudi">' + UI.ico('x') + '</button>' + html + '</div>';
     document.body.appendChild(fondo);
-    const m = fondo.firstChild;
-    const chiudi = () => { fondo.remove(); document.removeEventListener('keydown', esc1); if (opz.chiusa) opz.chiusa(); };
-    const esc1 = (e) => { if (e.key === 'Escape' && document.body.lastElementChild === fondo) chiudi(); };
+    const m = fondo.firstChild; let chiusa = false;
+    const chiudi = (muta) => { if (chiusa) return; chiusa = true; fondo.remove(); document.removeEventListener('keydown', esc1); if (opz.chiusa && muta !== true) opz.chiusa(); if (prima && prima.focus && document.contains(prima)) prima.focus(); };
+    const esc1 = (e) => { if (e.key === 'Escape' && U.$$('.mfondo').pop() === fondo) chiudi(); };
     document.addEventListener('keydown', esc1);
     fondo.addEventListener('mousedown', (e) => { if (e.target === fondo && !opz.ferma) chiudi(); });
     m.addEventListener('click', (e) => { if (e.target.closest('[data-x]')) chiudi(); });
-    const f = m.querySelector('[autofocus]') || m.querySelector('input,select,textarea'); if (f) setTimeout(() => f.focus(), 30);
+    /* il fuoco entra nella finestra: sul primo campo da scrivere, se c'è, altrimenti sulla finestra stessa */
+    m.tabIndex = -1; const f = m.querySelector('[autofocus]') || m.querySelector('input:not([type=checkbox]):not([type=radio]):not([readonly]):not(:disabled),select,textarea') || m; setTimeout(() => { if (!chiusa) f.focus(); }, 30);
     return { el: m, chiudi };
   };
   UI.conferma = (titolo, testo, si, pericolo) => new Promise((ok) => {
     const w = UI.modale('<h2>' + esc(titolo) + '</h2><p class="muted">' + esc(testo) + '</p><div class="azioni"><button class="btn" data-x>Annulla</button><button class="btn ' + (pericolo ? 'pericolo' : 'pri') + '" data-si>' + esc(si || 'Conferma') + '</button></div>', { chiusa: () => ok(false), classe: 'stretta' });
-    w.el.querySelector('[data-si]').onclick = () => { ok(true); w.el.parentNode.remove(); };
+    w.el.querySelector('[data-si]').onclick = () => { ok(true); w.chiudi(true); };
   });
   UI.chiedi = (titolo, valore, etichetta) => new Promise((ok) => {
     const w = UI.modale('<h2>' + esc(titolo) + '</h2><label class="campo"><span>' + esc(etichetta || 'Nome') + '</span><input value="' + esc(valore || '') + '" autofocus></label><div class="azioni"><button class="btn" data-x>Annulla</button><button class="btn pri" data-si>Salva</button></div>', { chiusa: () => ok(null), classe: 'stretta' });
     const i = w.el.querySelector('input'); setTimeout(() => i.select(), 40);
-    const fatto = () => { ok(i.value); w.el.parentNode.remove(); };
+    const fatto = () => { ok(i.value); w.chiudi(true); };
     w.el.querySelector('[data-si]').onclick = fatto; i.onkeydown = (e) => { if (e.key === 'Enter') fatto(); };
   });
 

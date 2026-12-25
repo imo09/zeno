@@ -9,14 +9,15 @@
   function apri() {
     if (dbp) return dbp;
     dbp = new Promise((ok) => {
-      if (!haIdb()) return ok(null);
+      const no = () => { segnala('assente'); ok(null); };
+      if (!haIdb()) return no();
       try {
         const r = indexedDB.open(NOME, 1);
         r.onupgradeneeded = () => r.result.createObjectStore(STORE);
         r.onsuccess = () => ok(r.result);
-        r.onerror = () => ok(null);
-        r.onblocked = () => ok(null);
-      } catch (e) { ok(null); }
+        r.onerror = no;
+        r.onblocked = no;
+      } catch (e) { no(); }
     });
     return dbp;
   }
@@ -30,15 +31,25 @@
     }));
   }
 
+  /* esito dichiarato: una scrittura o una lettura che non riesce non passa in silenzio.
+     KV.guasto vale null (tutto bene), 'assente' (l'archivio del browser non c'è: si lavora in memoria e nulla resta),
+     'scrittura' (l'ultima scrittura non è riuscita, di solito per spazio finito) o 'lettura'. Chi ascolta con KV.on lo mostra. */
+  const asc = [];
+  function segnala(g) { if (KV.guasto === g) return; KV.guasto = g; asc.slice().forEach((f) => { try { f(g); } catch (e) { console.error(e); } }); }
+  const guasto = (tipo, msg, causa) => { segnala(tipo); return Object.assign(new Error(msg), { codice: 'archivio', causa }); };
+  const scrivi = (fn) => tx('readwrite', fn).then((r) => { if (KV.guasto === 'scrittura') segnala(null); return r; }, (e) => { throw guasto('scrittura', 'Non salvato: lo spazio su questo dispositivo è finito o non è disponibile', e); });
+  const leggi = (fn) => tx('readonly', fn).catch((e) => { throw guasto('lettura', 'I dati salvati su questo dispositivo non si leggono', e); });
+
   const KV = {
-    memoria: false,
-    async get(k) { if (KV.memoria) return U2(mem.get(k)); const db = await apri(); if (!db) return U2(mem.get(k)); return tx('readonly', (s) => s.get(k)); },
-    async set(k, v) { if (KV.memoria || !(await apri())) { mem.set(k, U2(v)); return; } return tx('readwrite', (s) => s.put(v, k)); },
-    async del(k) { if (KV.memoria || !(await apri())) { mem.delete(k); return; } return tx('readwrite', (s) => s.delete(k)); },
+    memoria: false, guasto: null,
+    on(f) { asc.push(f); return () => { const i = asc.indexOf(f); if (i >= 0) asc.splice(i, 1); }; },
+    async get(k) { if (KV.memoria || !(await apri())) return U2(mem.get(k)); return leggi((s) => s.get(k)); },
+    async set(k, v) { if (KV.memoria || !(await apri())) { mem.set(k, U2(v)); return; } return scrivi((s) => s.put(v, k)); },
+    async del(k) { if (KV.memoria || !(await apri())) { mem.delete(k); return; } return scrivi((s) => s.delete(k)); },
     async chiavi(pref) {
       let ks;
       if (KV.memoria || !(await apri())) ks = Array.from(mem.keys());
-      else ks = await tx('readonly', (s) => s.getAllKeys());
+      else ks = await leggi((s) => s.getAllKeys());
       return (ks || []).filter((k) => !pref || String(k).indexOf(pref) === 0);
     },
     /* lettura, modifica e scrittura sotto lucchetto, così due schede non si sovrascrivono */
@@ -46,7 +57,13 @@
       const lavoro = async () => { const v = await KV.get(k); const nv = await fn(v); if (nv !== undefined) await KV.set(k, nv); return nv; };
       if (typeof navigator !== 'undefined' && navigator.locks && navigator.locks.request) return navigator.locks.request('np:' + k, lavoro);
       return lavoro();
-    }
+    },
+    /* prova a scrivere di nuovo dopo un guasto: vero se l'archivio risponde */
+    async riprova() { if (KV.memoria || !(await apri())) return false; try { await KV.set('np:prova', Date.now()); await KV.del('np:prova'); segnala(null); return true; } catch (e) { return false; } },
+    /* da qui in poi si lavora in memoria, senza toccare l'archivio (dati illeggibili: non si sovrascrivono) */
+    soloMemoria() { KV.memoria = true; segnala('assente'); },
+    /* cancella l'archivio del dispositivo: solo su richiesta esplicita */
+    azzera() { return new Promise((ok) => { try { const r = indexedDB.deleteDatabase(NOME); r.onsuccess = r.onerror = r.onblocked = () => ok(); } catch (e) { ok(); } }); }
   };
   /* copia profonda per la memoria, come farebbe IndexedDB */
   function U2(v) { return v === undefined ? undefined : JSON.parse(JSON.stringify(v)); }

@@ -8,7 +8,7 @@
   const livello = (r) => RUOLI.indexOf(r);
   const errore = (codice, msg) => { const e = new Error(msg); e.codice = codice; return e; };
   const sess = {
-    get() { try { return sessionStorage.getItem('np:utente'); } catch (e) { return sess._m; } },
+    get() { if (sess._semina) return sess._semina; try { return sessionStorage.getItem('np:utente'); } catch (e) { return sess._m; } },
     set(v) { try { if (v) sessionStorage.setItem('np:utente', v); else sessionStorage.removeItem('np:utente'); } catch (e) { /* */ } sess._m = v; }
   };
   const tab = async (nome) => (await KV.get('srv:' + nome)) || {};
@@ -130,7 +130,18 @@
     async descrivi(id, testo) { await serve(id, 'editor'); await mutaTab('documenti', (t) => { t[id].descrizione = String(testo || '').trim(); t[id].modificato = U.ora(); }); avvisa('documenti', { doc: id }); },
     async tocca(id) { await mutaTab('documenti', (t) => { if (t[id]) t[id].modificato = U.ora(); }); },
     async elimina(id) { await serve(id, 'proprietario'); await mutaTab('documenti', (t) => { t[id].eliminato = U.ora(); }); avvisa('documenti', { doc: id }); },
-    async ripristina(id) { await serve(id, 'proprietario'); await mutaTab('documenti', (t) => { t[id].eliminato = null; }); avvisa('documenti', { doc: id }); }
+    async ripristina(id) { await serve(id, 'proprietario'); await mutaTab('documenti', (t) => { t[id].eliminato = null; }); avvisa('documenti', { doc: id }); },
+    /* eliminazione definitiva, solo dal cestino: documento, contenuto, file, membri e inviti. Non si annulla */
+    async distruggi(id) {
+      await serve(id, 'proprietario'); if (!(await tab('documenti'))[id].eliminato) throw errore('cestino', 'Prima sposta il documento nel cestino');
+      await mutaTab('documenti', (t) => { delete t[id]; });
+      await mutaTab('membri', (m) => { Object.keys(m).forEach((k) => { if (m[k].documento === id) delete m[k]; }); });
+      await mutaTab('inviti', (t) => { Object.keys(t).forEach((k) => { if (t[k].documento === id) delete t[k]; }); });
+      for (const k of await KV.chiavi('file:')) { const f = await KV.get(k); if (f && f.meta && f.meta.documento === id) await KV.del(k); }
+      for (const k of ['z:', 'iv:', 'ic:']) await KV.del(k + id);
+      try { indexedDB.deleteDatabase('iris-lavagna:' + id); } catch (e) { /* */ }
+      avvisa('documenti', { doc: id });
+    }
   };
 
   D.condivisione = {
@@ -156,6 +167,11 @@
       await serve(docId, 'proprietario');
       if (invito) await mutaTab('inviti', (t) => { delete t[invito]; }); else await mutaTab('membri', (m) => { delete m[docId + '|' + utente]; });
       avvisa('membri', { doc: docId });
+    },
+    /* chi non è proprietario può uscire da solo da un documento condiviso con lui */
+    async esci(docId) {
+      const { u, r } = await serve(docId, 'lettore'); if (r === 'proprietario') throw errore('permesso', 'Il proprietario non può uscire dal proprio documento');
+      await mutaTab('membri', (m) => { delete m[docId + '|' + u.id]; }); avvisa('membri', { doc: docId });
     },
     async creaLink(docId, ruolo, giorni) {
       await serve(docId, 'proprietario'); const c = U.codice(20);
@@ -312,9 +328,9 @@
       await KV.set('srv:semina:nucleo', U.ora());
     }
     if (seminaApp && !(await KV.get(chiave))) {
-      const prima = sess.get();
-      await seminaApp({ D, entraCome: (id) => sess.set(id), membro: (doc, utente, ruolo) => mutaTab('membri', (m) => { m[doc + '|' + utente] = { documento: doc, utente, ruolo, dal: U.ora() }; }) });
-      sess.set(prima); await KV.set(chiave, U.ora());
+      /* durante la semina l'utente di turno vale solo in memoria: una pagina ricaricata a metà non si ritrova dentro con un utente di esempio */
+      try { await seminaApp({ D, entraCome: (id) => { sess._semina = id; }, membro: (doc, utente, ruolo) => mutaTab('membri', (m) => { m[doc + '|' + utente] = { documento: doc, utente, ruolo, dal: U.ora() }; }) }); } finally { sess._semina = null; }
+      await KV.set(chiave, U.ora());
     }
   };
 

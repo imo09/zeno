@@ -9,6 +9,7 @@
     constructor(doc, utente) {
       this.id = doc.id; this.doc = doc; this.utente = utente; this.dati = null; this.coda = []; this.inviando = false;
       this.conflitti = []; this.nonInviate = []; this.asc = []; this.cambiate = new Set();
+      this.inVolo = 0; this.tentativi = 0; this.ritento = null;
       this.chiaveCoda = 'zcoda:' + utente.id + ':' + doc.id;
     }
     on(f) { this.asc.push(f); }
@@ -17,7 +18,7 @@
     salvaCoda() { try { sessionStorage.setItem(this.chiaveCoda, JSON.stringify(this.coda)); } catch (e) { /* */ } N.Sync.imposta({ attesa: this.coda.length }); }
 
     async carica() {
-      const server = await D.zeno.carica(this.id);
+      const server = Z.sana(await D.zeno.carica(this.id));
       const prima = this.dati;
       try { this.coda = JSON.parse(sessionStorage.getItem(this.chiaveCoda) || '[]'); } catch (e) { this.coda = []; }
       this.coda.forEach((op) => Board.applica(server, op, this.utente.id));
@@ -35,13 +36,14 @@
       else if (op.t === 'agg' && b[op.tab][op.id]) b[op.tab][op.id] = Object.assign({}, b[op.tab][op.id], op.dati);
     }
 
-    /* accoda: due modifiche della stessa cella in coda diventano una sola, con la versione di partenza */
+    /* accoda: due modifiche della stessa cella in coda diventano una sola, con la versione di partenza.
+       Non si fonde mai dentro un'operazione già in viaggio (le prime "inVolo" della coda): andrebbe persa */
     invia(ops) {
       ops = [].concat(ops);
       ops.forEach((op) => {
         if (op.t === 'cella' && op.base === undefined) op.base = (this.dati.celle[op.el + '|' + op.col] || {}).ver || 0;
         Board.applica(this.dati, op, this.utente.id);
-        const doppia = op.t === 'cella' && this.coda.find((x) => x.t === 'cella' && x.el === op.el && x.col === op.col);
+        const doppia = op.t === 'cella' && this.coda.find((x, i) => i >= this.inVolo && x.t === 'cella' && x.el === op.el && x.col === op.col);
         if (doppia) { doppia.v = op.v; if (op.forza) doppia.forza = true; }
         else this.coda.push(op);
       });
@@ -50,22 +52,37 @@
     }
     cella(el, col) { return (this.dati.celle[el + '|' + col] || {}).v; }
 
+    /* invio a blocchi di al massimo 1000 operazioni: si spedisce una copia e, a risposta arrivata, si tolgono dalla coda
+       solo quelle spedite. Errore di rete: la coda resta e si riprova con attesa crescente. Ogni altro errore non si
+       risolve riprovando: quelle operazioni passano in "non inviate" e l'app lo dice una volta */
     async svuota() {
       if (this.inviando || N.Sync.offline || !this.coda.length) return;
-      this.inviando = true;
-      const ops = this.coda.slice();
-      try {
-        const esito = await D.zeno.applica(this.id, ops);
-        this.coda = this.coda.slice(ops.length); this.salvaCoda();
-        this.conflitti = this.conflitti.concat(esito.conflitti);
-        if (esito.rifiutate.length) { this.nonInviate = this.nonInviate.concat(esito.rifiutate); this.avvisa('rifiutate'); }
-        await this.carica();
-        this.avvisa('server');
-        if (this.conflitti.length) this.avvisa('conflitti');
-      } catch (e) {
-        UI.errore(e);
-      } finally { this.inviando = false; }
-      if (this.coda.length && !N.Sync.offline) setTimeout(() => this.svuota(), 400);
+      this.inviando = true; clearTimeout(this.ritento);
+      const ops = this.coda.slice(0, Board.BLOCCO).map((op) => Object.assign({}, op)); this.inVolo = ops.length;
+      let esito = null, attesa = 50;
+      try { esito = await D.zeno.applica(this.id, ops); }
+      catch (e) {
+        if (e && e.codice === 'rete') { if (!this.tentativi) UI.errore(e); this.tentativi++; attesa = Math.min(30000, 1000 * Math.pow(2, this.tentativi)); }
+        else {
+          console.warn(e); this.tentativi = 0;
+          this.nonInviate = this.nonInviate.concat(ops.map((op) => ({ op, motivo: (e && e.message) || 'Operazione non riuscita' })));
+          this.coda = this.coda.slice(ops.length); this.salvaCoda(); this.avvisa('rifiutate');
+        }
+      }
+      this.inVolo = 0;
+      if (esito) {
+        this.coda = this.coda.slice(ops.length); this.tentativi = 0;
+        /* una modifica alla stessa cella accodata nel frattempo parte dalla versione appena scritta, non da quella vecchia */
+        this.coda.forEach((op) => { const n = op.t === 'cella' && (esito.celle || {})[op.el + '|' + op.col]; if (n) op.base = n.ver; });
+        this.salvaCoda();
+        this.conflitti = this.conflitti.concat(esito.conflitti || []);
+        if ((esito.rifiutate || []).length) { this.nonInviate = this.nonInviate.concat(esito.rifiutate); this.avvisa('rifiutate'); }
+      }
+      /* si rilegge dal server anche dopo un rifiuto, così lo schermo torna a ciò che è salvato davvero */
+      if (esito || !this.tentativi) { try { await this.carica(); this.avvisa('server'); } catch (e) { if (!e || e.codice !== 'rete') console.warn(e); } }
+      this.inviando = false;
+      if (this.conflitti.length) this.avvisa('conflitti');
+      if (this.coda.length && !N.Sync.offline) this.ritento = setTimeout(() => this.svuota(), attesa);
     }
 
     ricalcola() { this.calc = D.zeno.calcola(this.dati); }
@@ -79,5 +96,6 @@
     fatto(el) { return this.calc.elementi[el] === 100; }
     prossimoOrdine(tab, filtro) { const l = Object.values(this.dati[tab]).filter(filtro || (() => true)); return l.length ? Math.max.apply(null, l.map((x) => x.ordine || 0)) + 1 : 1; }
   }
+  Board.BLOCCO = 1000;
   Z.Board = Board;
 })(window.N = window.N || {});
