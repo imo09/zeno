@@ -11,7 +11,6 @@
     get() { try { return sessionStorage.getItem('np:utente'); } catch (e) { return sess._m; } },
     set(v) { try { if (v) sessionStorage.setItem('np:utente', v); else sessionStorage.removeItem('np:utente'); } catch (e) { /* */ } sess._m = v; }
   };
-  const codiciInviati = {};
   const tab = async (nome) => (await KV.get('srv:' + nome)) || {};
   const mutaTab = (nome, fn) => KV.muta('srv:' + nome, async (v) => { v = v || {}; const r = await fn(v); return r === undefined ? v : r; });
   const SCHEDA = U.uid();
@@ -44,17 +43,35 @@
 
   const D = { modo: 'prova', RUOLI };
 
+  /* nucleo 0.5: codici con scadenza, attesa e tentativi; la tabella "codici" è condivisa tra le schede come farà il server (piano 53-57) */
+  const cfgCodice = () => (N.CONFIG && N.CONFIG.codice) || { cifre: 6, durataMin: 10, attesaSec: 60, tentativi: 5 };
+  const EMAIL_OK = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
   D.accesso = {
     async inviaCodice(email) {
       email = String(email || '').trim().toLowerCase();
-      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw errore('email', 'Indirizzo email non valido');
-      const c = String(Math.floor(100000 + Math.random() * 900000)); codiciInviati[email] = c;
-      return { inviato: true, codiceProva: c };
+      if (!EMAIL_OK.test(email)) throw errore('email', 'Indirizzo email non valido');
+      const cfg = cfgCodice(), esistente = (await tab('codici'))[email], ora = Date.now();
+      if (esistente && ora - esistente.inviato < cfg.attesaSec * 1000) { const s = Math.ceil((cfg.attesaSec * 1000 - (ora - esistente.inviato)) / 1000); const e = errore('attesa', 'Puoi chiedere un nuovo codice tra ' + s + ' secondi'); e.attesa = s; throw e; }
+      const c = String(Math.floor(Math.pow(10, cfg.cifre - 1) + Math.random() * 9 * Math.pow(10, cfg.cifre - 1))), link = U.codice(24);
+      await mutaTab('codici', (t) => { t[email] = { codice: c, link, scade: ora + cfg.durataMin * 60000, inviato: ora, tentativi: 0 }; });
+      return { inviato: true, mittente: (N.CONFIG || {}).mittente, durataMin: cfg.durataMin, attesaSec: cfg.attesaSec, codiceProva: c, linkProva: link };
     },
     async verificaCodice(email, codice) {
-      email = String(email || '').trim().toLowerCase();
-      if (!codiciInviati[email] || codiciInviati[email] !== String(codice).trim()) throw errore('codice', 'Codice non valido o scaduto');
-      delete codiciInviati[email];
+      email = String(email || '').trim().toLowerCase(); const cfg = cfgCodice(); let esito = null;
+      await mutaTab('codici', (t) => {
+        const c = t[email];
+        if (!c) { esito = 'Nessun codice attivo per questa email: chiedine uno nuovo'; return; }
+        if (c.scade < Date.now()) { delete t[email]; esito = 'Codice scaduto: chiedine uno nuovo'; return; }
+        if (c.codice !== String(codice).trim()) { c.tentativi++; if (c.tentativi >= cfg.tentativi) { delete t[email]; esito = 'Troppi tentativi: chiedi un nuovo codice'; } else { const r = cfg.tentativi - c.tentativi; esito = 'Codice errato: ' + (r === 1 ? 'resta 1 tentativo' : 'restano ' + r + ' tentativi'); } return; }
+        delete t[email];
+      });
+      if (esito) throw errore('codice', esito);
+      return D.accesso._entra(email);
+    },
+    async verificaLink(token) {
+      let email = null;
+      await mutaTab('codici', (t) => { const k = Object.keys(t).find((x) => t[x].link === token && t[x].scade >= Date.now()); if (k) { email = k; delete t[k]; } });
+      if (!email) throw errore('link', 'Il link non è più valido: chiedi un nuovo codice');
       return D.accesso._entra(email);
     },
     async _entra(email) {

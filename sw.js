@@ -1,5 +1,5 @@
-/* zeno - service worker generato da tools/build.py: cache dell'app per l'uso offline */
-const VERSION = 'zeno-5fd07baeac';
+/* zeno - service worker: cache dell'app per l'uso offline. Aggiornato a mano */
+const VERSION = 'zeno-0.5-20261224-1';
 const ASSETS = [
   'index.html',
   'css/zeno.css',
@@ -24,6 +24,8 @@ const ASSETS = [
   'js/viste.js',
   'manifest.webmanifest',
   'nucleo/aiuto.js',
+  'nucleo/config.js',
+  'nucleo/dati-nuvola.js',
   'nucleo/dati.js',
   'nucleo/kv.js',
   'nucleo/shell.js',

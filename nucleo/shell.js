@@ -66,7 +66,13 @@
       UI.chiudiPop();
       const root = U.$('#app'), rt = Shell.rotta();
       if (Shell.vista && (rt.r !== 'd' || !Shell.doc || rt.id !== Shell.doc.id)) { try { Shell.vista.chiudi && Shell.vista.chiudi(); } catch (e) { console.error(e); } Shell.vista = null; Shell.doc = null; Pres.esci(); }
-      if (!Shell.utente) { if (rt.r === 'invito') { try { sessionStorage.setItem('np:invito', rt.id); } catch (e) { /* */ } } return Shell.accesso(root); }
+      if (!Shell.utente) {
+        if (rt.r === 'invito') { try { sessionStorage.setItem('np:invito', rt.id); } catch (e) { /* */ } }
+        if (rt.r === 'accesso' && rt.id) { try { return Shell.entrato(await D.accesso.verificaLink(rt.id)); } catch (e) { Shell.errAccesso = e.message; return Shell.vai(''); } }
+        const err = Shell.errAccesso; Shell.errAccesso = null;
+        return Shell.accesso(root, err);
+      }
+      if (rt.r === 'accesso') return Shell.vai('');
       if (rt.r === 'invito') {
         try { const doc = await D.condivisione.usaLink(rt.id); UI.toast('Sei stato aggiunto al documento'); return Shell.vai('d/' + doc); } catch (e) { UI.errore(e); return Shell.vai(''); }
       }
@@ -114,9 +120,9 @@
     },
     popStato(b) {
       const p = UI.pop(b, '<div class="pstato"><p class="ey">Sincronizzazione ' + Shell.i('sincronizzazione') + '</p><p>' + (Sync.offline ? 'Sei offline: le modifiche restano in coda e partono al rientro.' : Sync.attesa ? 'Ci sono modifiche in coda, in invio.' : 'Tutte le modifiche sono salvate.') + '</p>' +
-        '<label class="sw"><input type="checkbox" ' + (Sync.offline ? 'checked' : '') + '><span>Simula offline</span></label>' +
-        '<p class="muted small">Modalità prova: i dati restano in questo browser. Apri l\'app in due schede, anche con utenti diversi, per vedere tempo reale, presenza e conflitti.</p></div>', { destra: true });
-      p.querySelector('input').onchange = (e) => { Sync.imposta({ offline: e.target.checked }); if (!e.target.checked) Pres.batti(); UI.toast(e.target.checked ? 'Offline simulato: le modifiche vanno in coda' : 'Di nuovo online'); };
+        (D.modo === 'prova' ? '<label class="sw"><input type="checkbox" ' + (Sync.offline ? 'checked' : '') + '><span>Simula offline</span></label>' +
+        '<p class="muted small">Modalità prova: i dati restano in questo browser. Apri l\'app in due schede, anche con utenti diversi, per vedere tempo reale, presenza e conflitti.</p>' : '<p class="muted small">I documenti sono salvati sul server di nautargo e si aggiornano in tempo reale tra i dispositivi.</p>') + '</div>', { destra: true });
+      const sim = p.querySelector('input'); if (sim) sim.onchange = (e) => { Sync.imposta({ offline: e.target.checked }); if (!e.target.checked) Pres.batti(); UI.toast(e.target.checked ? 'Offline simulato: le modifiche vanno in coda' : 'Di nuovo online'); };
     },
     menuMe(b) {
       const u = Shell.utente;
@@ -126,8 +132,8 @@
         { testo: 'Backup', ico: 'down', fai: () => Shell.backup() },
         { testo: 'Impostazioni', ico: 'gear', fai: () => Shell.impostazioni() },
         '-',
-        { testo: 'Cambia utente (prova)', ico: 'users', fai: async () => { await D.accesso.esci(); Shell.utente = null; Shell.vai(''); Shell.disegna(); } },
-        { testo: 'Esci', ico: 'out', fai: async () => { await D.accesso.esci(); Shell.utente = null; Shell.vai(''); Shell.disegna(); } }
+        D.modo === 'prova' ? { testo: 'Cambia utente (prova)', ico: 'users', fai: async () => { await D.accesso.esci(); Shell.utente = null; Shell.vai(''); Shell.disegna(); } }
+          : { testo: 'Esci', ico: 'out', fai: async () => { await D.accesso.esci(); Shell.utente = null; Shell.vai(''); Shell.disegna(); } }
       ]);
     },
     async ricontrollaRuolo() {
@@ -135,37 +141,61 @@
       catch (e) { UI.toast('Non hai più accesso a questo documento'); Shell.doc = null; Shell.vai(''); }
     },
 
-    /* accesso: email, codice a 6 cifre (punto 219); in prova il codice compare a schermo */
-    async accesso(root) {
-      const c = Shell.cfg, prova = await D.accesso.utentiProva();
-      root.innerHTML = '<div class="accesso"><div class="acard"><div class="abrand">' + c.logo + '<b class="wm">' + esc(c.nome) + '</b></div><p class="muted">' + esc(c.motto) + '</p>' +
+    /* nucleo 0.5: ingresso dopo l'accesso (anche dal link dell'email) */
+    async entrato(p) {
+      Shell.utente = p; Shell.persone = await D.profilo.leggi(); Shell.tema();
+      try { if (p.email && !p.prova) localStorage.setItem('np:ultimaEmail', p.email); } catch (e) { /* */ }
+      try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) { /* */ }
+      if (!p.nome) { const n = await UI.chiedi('Come ti chiami?', '', 'Nome visibile ai collaboratori'); if (n) Shell.utente = await D.profilo.salva({ nome: n }); }
+      let inv = null; try { inv = sessionStorage.getItem('np:invito'); sessionStorage.removeItem('np:invito'); } catch (e) { /* */ }
+      if (inv) Shell.vai('invito/' + inv); else if (Shell.rotta().r === 'accesso') Shell.vai(''); else Shell.disegna();
+    },
+
+    /* nucleo 0.5: accesso con email e codice a 6 cifre (piano 58-63); in prova il codice compare a schermo e c'è un pulsante per ogni ruolo */
+    async accesso(root, errIniziale) {
+      const c = Shell.cfg, prova = D.modo === 'prova', mitt = (N.CONFIG || {}).mittente || 'noreply@nautargo.com', att = (N.CONFIG || {}).codice || { attesaSec: 60, durataMin: 10 };
+      const utentiProva = prova ? await D.accesso.utentiProva() : [];
+      const profili = (c.profiliProva || []).filter((x) => utentiProva.some((u) => u.id === x.utente));
+      let ultima = ''; try { ultima = localStorage.getItem('np:ultimaEmail') || ''; } catch (e) { /* */ }
+      const bott = profili.map((x) => { const p = utentiProva.find((u) => u.id === x.utente), r = UI.ruolo(x.ruolo); return '<button class="btn pruolo" data-u="' + x.utente + '" aria-label="Entra come ' + esc(r) + ' (' + esc(p.nome) + ')"><span class="pri-ico">' + ico(x.icona || 'user') + '</span><span class="pr-tx"><b>Entra come ' + esc(r) + '</b><small class="muted">' + esc(x.desc) + '</small></span><span class="pr-pers">' + UI.avatar(p, 24) + '<small>' + esc(p.nome) + '</small></span></button>'; }).join('');
+      const vecchi = !profili.length && utentiProva.length ? '<p class="ey">Prova rapida, entra come</p><div class="plist">' + utentiProva.map((p) => '<button class="btn pv" data-u="' + p.id + '">' + UI.avatar(p, 26) + '<span>' + esc(p.nome) + '</span></button>').join('') + '</div>' : '';
+      root.innerHTML = '<div class="accesso"><div class="acard"><div class="abrand">' + c.logo + '<span class="abt"><b class="wm">' + esc(c.nome) + '</b><small>nautargo</small></span></div><p class="muted">' + esc(c.motto) + '</p>' +
         '<div id="passo"></div>' +
-        (prova.length ? '<div class="prova"><p class="ey">Prova rapida, entra come</p><div class="plist">' + prova.map((p) => '<button class="btn pv" data-u="' + p.id + '">' + UI.avatar(p, 26) + '<span>' + esc(p.nome) + '</span></button>').join('') + '</div></div>' : '') +
-        '<p class="muted small piede"><b>nautargo</b> - modalità prova, dati solo su questo dispositivo</p></div></div>';
-      const passo = U.$('#passo');
-      const entrato = async (p) => {
-        Shell.utente = p; Shell.persone = await D.profilo.leggi(); Shell.tema();
-        if (!p.nome) { const n = await UI.chiedi('Come ti chiami?', '', 'Nome visibile ai collaboratori'); if (n) Shell.utente = await D.profilo.salva({ nome: n }); }
-        let inv = null; try { inv = sessionStorage.getItem('np:invito'); sessionStorage.removeItem('np:invito'); } catch (e) { /* */ }
-        if (inv) Shell.vai('invito/' + inv); else Shell.disegna();
-      };
-      const email = () => {
-        passo.innerHTML = '<form class="col gap"><label class="campo"><span>Email</span><input type="email" name="email" autocomplete="email" placeholder="nome@esempio.it" required></label><button class="btn pri largo">Invia il codice</button></form>';
-        passo.querySelector('form').onsubmit = async (e) => {
-          e.preventDefault(); const em = e.target.email.value;
-          try { const r = await D.accesso.inviaCodice(em); codice(em, r.codiceProva); } catch (er) { UI.errore(er); }
+        (profili.length ? '<div class="prova"><p class="ey">Prova senza email</p><p class="muted small">Ogni pulsante ti fa entrare con un ruolo diverso sui documenti di esempio</p><div class="plist">' + bott + '</div></div>' : vecchi ? '<div class="prova">' + vecchi + '</div>' : '') +
+        '<p class="muted small piede"><b>nautargo</b> - ' + (prova ? 'modalità prova: i dati restano su questo dispositivo' : 'accesso sicuro con codice via email') + '</p></div></div>';
+      const passo = U.$('#passo'); let conto = null;
+      const errore = (el, msg) => { let e = passo.querySelector('.aerr'); if (!e) { e = document.createElement('p'); e.className = 'aerr'; e.setAttribute('role', 'alert'); el.parentNode.insertBefore(e, el.nextSibling); } e.textContent = msg; if (el.focus) el.focus(); };
+      const email = (msg) => {
+        clearInterval(conto);
+        passo.innerHTML = '<form class="col gap"><label class="campo"><span>La tua email</span><input type="email" name="email" autocomplete="email" placeholder="nome@esempio.it" required value="' + esc(ultima) + '"></label><p class="muted small">Ti mandiamo un codice di ' + (att.cifre || 6) + ' cifre da ' + esc(mitt) + '</p><button class="btn pri largo">Ricevi il codice</button></form>';
+        const f = passo.querySelector('form'); if (msg) errore(f.email, msg);
+        f.onsubmit = async (e) => {
+          e.preventDefault(); const em = f.email.value, b = f.querySelector('button'); b.disabled = true; b.textContent = 'Invio in corso...';
+          try { const r = await D.accesso.inviaCodice(em); ultima = em; codice(em, r); }
+          catch (er) { b.disabled = false; b.textContent = 'Ricevi il codice'; if (er.codice === 'attesa') codice(em, { attesaSec: er.attesa, durataMin: att.durataMin }, er.message); else errore(f.email, er.message); }
         };
       };
-      const codice = (em, prova) => {
-        passo.innerHTML = '<form class="col gap"><p>Abbiamo inviato un codice a <b>' + esc(em) + '</b>. Puoi anche aprire il link contenuto nell\'email.</p>' +
-          (prova ? '<p class="nota">Modalità prova: il codice è <b class="mono">' + prova + '</b></p>' : '') +
-          '<label class="campo"><span>Codice a 6 cifre</span><input name="c" inputmode="numeric" autocomplete="one-time-code" maxlength="6" class="mono codice" required></label><button class="btn pri largo">Entra</button><button type="button" class="btn link" data-cambia>Cambia email</button></form>';
-        const f = passo.querySelector('form'); f.c.focus();
-        f.onsubmit = async (e) => { e.preventDefault(); try { entrato(await D.accesso.verificaCodice(em, f.c.value)); } catch (er) { UI.errore(er); } };
-        f.querySelector('[data-cambia]').onclick = email;
+      const codice = (em, r, msg) => {
+        passo.innerHTML = '<form class="col gap"><p>Abbiamo mandato il codice a <b>' + esc(em) + '</b> da <b>' + esc(mitt) + '</b>. Se non lo trovi, controlla Spam o Promozioni.</p>' +
+          (prova && r.codiceProva ? '<div class="nota">Modalità prova: l\'email non parte. Il codice è <b class="mono">' + r.codiceProva + '</b>.<div class="riga"><button type="button" class="btn sm" data-inserisci>Inserisci il codice</button><button type="button" class="btn sm" data-link>Apri il link dell\'email</button></div></div>' : '') +
+          '<label class="campo"><span>Codice di 6 cifre</span><input name="c" inputmode="numeric" autocomplete="one-time-code" maxlength="6" class="mono codice" required></label><p class="muted small">Il codice vale ' + (r.durataMin || 10) + ' minuti</p><button class="btn pri largo">Entra</button>' +
+          '<button type="button" class="btn link" data-di-nuovo disabled></button><button type="button" class="btn link" data-cambia>Usa un\'altra email</button></form>';
+        const f = passo.querySelector('form'), bn = f.querySelector('[data-di-nuovo]'); let resto = r.attesaSec || 60;
+        const disegnaConto = () => { if (resto > 0) { bn.disabled = true; bn.textContent = 'Invia di nuovo tra ' + resto + ' s'; } else { bn.disabled = false; bn.textContent = 'Invia di nuovo'; clearInterval(conto); } };
+        const sblocca = () => { resto = 0; disegnaConto(); };
+        disegnaConto(); clearInterval(conto); conto = setInterval(() => { resto--; disegnaConto(); }, 1000);
+        f.c.focus(); if (msg) errore(f.c, msg);
+        const invia = async () => { try { entra(await D.accesso.verificaCodice(em, f.c.value)); } catch (er) { if (/Troppi|scaduto|Nessun/.test(er.message)) sblocca(); errore(f.c, er.message); } };
+        const entra = (p) => { clearInterval(conto); Shell.entrato(p); };
+        f.c.oninput = () => { f.c.value = f.c.value.replace(/\D/g, '').slice(0, 6); if (f.c.value.length === 6) invia(); };
+        f.onsubmit = (e) => { e.preventDefault(); invia(); };
+        const bi = f.querySelector('[data-inserisci]'); if (bi) bi.onclick = () => { f.c.value = r.codiceProva; invia(); };
+        const bl = f.querySelector('[data-link]'); if (bl) bl.onclick = () => { clearInterval(conto); Shell.vai('accesso/' + r.linkProva); };
+        bn.onclick = async () => { bn.disabled = true; try { const n = await D.accesso.inviaCodice(em); codice(em, n); } catch (er) { if (er.codice === 'attesa') { resto = er.attesa; disegnaConto(); } else errore(f.c, er.message); } };
+        f.querySelector('[data-cambia]').onclick = () => email();
       };
-      email();
-      root.querySelectorAll('[data-u]').forEach((b) => { b.onclick = async () => entrato(await D.accesso.entraProva(b.dataset.u)); });
+      email(errIniziale);
+      root.querySelectorAll('[data-u]').forEach((b) => { b.onclick = async () => { clearInterval(conto); Shell.entrato(await D.accesso.entraProva(b.dataset.u)); }; });
     },
 
     /* pagina iniziale: documenti propri, condivisi, cestino */
@@ -175,16 +205,18 @@
       const miei = docs.filter((d) => d.ruolo === 'proprietario' && !d.eliminato), cond = docs.filter((d) => d.ruolo !== 'proprietario' && !d.eliminato), cest = docs.filter((d) => d.eliminato && d.ruolo === 'proprietario');
       const ultimo = await D.backup.ultimo(c.app);
       const ricorda = miei.length && (!ultimo || Date.now() - new Date(ultimo).getTime() > 7 * 86400000);
-      const scheda = (d) => '<a class="dcard" href="#/d/' + d.id + '"><span class="dico">' + c.icoDoc + '</span><span class="dtx"><b>' + esc(d.titolo) + '</b><small class="muted">' + esc(U.fa(d.modificato)) + (d.ruolo !== 'proprietario' ? ' - di ' + esc(Shell.nome(d.proprietario)) : '') + '</small></span>' +
+      const scheda = (d) => '<a class="dcard" data-doc="' + d.id + '" href="#/d/' + d.id + '"><span class="dico">' + c.icoDoc + '</span><span class="dtx"><b>' + esc(d.titolo) + '</b><small class="muted">' + esc(U.fa(d.modificato)) + (d.ruolo !== 'proprietario' ? ' - di ' + esc(Shell.nome(d.proprietario)) : '') + '</small></span>' +
         '<span class="dmem">' + d.membri.slice(0, 3).map((m) => UI.avatar(Shell.profiloDi(m), 22)).join('') + '</span>' + (d.ruolo !== 'proprietario' ? '<span class="chip">' + UI.ruolo(d.ruolo) + '</span>' : '') +
         '<button class="ib0" data-pop data-m="' + d.id + '" aria-label="Azioni">' + ico('menu') + '</button></a>';
       el.innerHTML = '<div class="home">' +
         (ricorda ? '<div class="banner">' + ico('info') + '<span>' + (ultimo ? 'L\'ultimo backup è di ' + esc(U.fa(ultimo)) + '.' : 'Non hai ancora scaricato un backup.') + ' Conviene farne uno a settimana.</span><button class="btn sm" data-c="backup">Scarica backup</button></div>' : '') +
         '<div class="hhead"><div><p class="ey">Ciao ' + esc((u.nome || '').split(' ')[0] || '') + '</p><h1>' + esc(c.titoloHome) + ' ' + Shell.i(c.aiutoHome || '') + '</h1></div><div class="acts">' + (c.azioniHome || '') + '<button class="btn pri" data-c="nuovo">' + ico('plus') + esc(c.nuovo) + '</button></div></div>' +
-        '<section><h2 class="sez">Tue <span class="cnt">' + miei.length + '</span></h2>' + (miei.length ? '<div class="dlist">' + miei.map(scheda).join('') + '</div>' : '<p class="vuoto muted">' + esc(c.vuoto) + '</p>') + '</section>' +
+        '<div id="intro-home"></div>' + '<section><h2 class="sez">Tue <span class="cnt">' + miei.length + '</span></h2>' + (miei.length ? '<div class="dlist">' + miei.map(scheda).join('') + '</div>' : '<p class="vuoto muted">' + esc(c.vuoto) + '</p>') + '</section>' +
         '<section><h2 class="sez">Condivise con te <span class="cnt">' + cond.length + '</span></h2>' + (cond.length ? '<div class="dlist">' + cond.map(scheda).join('') + '</div>' : '<p class="vuoto muted">Quando qualcuno ti invita, il documento compare qui.</p>') + '</section>' +
         (cest.length ? '<details class="cest"><summary>' + ico('trash') + 'Cestino (' + cest.length + ')</summary><div class="dlist">' + cest.map((d) => '<div class="dcard off"><span class="dico">' + c.icoDoc + '</span><span class="dtx"><b>' + esc(d.titolo) + '</b><small class="muted">eliminato ' + esc(U.fa(d.eliminato)) + '</small></span><button class="btn sm" data-r="' + d.id + '">' + ico('undo') + 'Ripristina</button></div>').join('') + '</div></details>' : '') +
         '</div>';
+      if (c.introHome) c.introHome(U.$('#intro-home', el), Shell);
+      if (c.decoraHome) c.decoraHome(el, docs);
       el.onclick = async (e) => {
         const m = e.target.closest('[data-m]'), r = e.target.closest('[data-r]'), b = e.target.closest('[data-c]');
         if (m) { e.preventDefault(); const d = docs.find((x) => x.id === m.dataset.m); const voci = [{ testo: 'Apri', ico: 'chev', fai: () => Shell.vai('d/' + d.id) }];
@@ -197,10 +229,10 @@
         if (b && c.azioneHome) c.azioneHome(b.dataset.c, Shell);
       };
     },
-    async nuovo() {
+    async nuovo(preimpostata) {
       const c = Shell.cfg;
       try {
-        const scelta = c.sceltaNuovo ? await c.sceltaNuovo() : { titolo: await UI.chiedi(c.nuovo, '', 'Titolo') };
+        const scelta = preimpostata || (c.sceltaNuovo ? await c.sceltaNuovo() : { titolo: await UI.chiedi(c.nuovo, '', 'Titolo') });
         if (!scelta || scelta.titolo === null) return;
         const d = await D.documenti.crea(c.app, scelta.titolo);
         await c.creaContenuto(d, scelta);
@@ -234,9 +266,10 @@
         '<label class="campo"><span>Tema</span><select name="tema"><option value="sistema">Come il sistema</option><option value="chiaro">Chiaro</option><option value="scuro">Scuro</option></select></label>' +
         '<div class="iset"><label class="sw"><input type="checkbox" name="spiegazioni"' + (pr.spiegazioni !== false ? ' checked' : '') + '><span>Mostra le icone <span class="ibtn finto">i</span> accanto alle funzioni</span></label><p class="muted small">Un tocco sull\'icona apre una spiegazione breve, con il rimando alla Guida.</p></div>' +
         '<div class="iset"><button class="btn" data-c="guida">' + ico('book') + 'Apri la Guida</button></div>' +
-        '<p class="muted small">' + esc(c.nome) + ' ' + esc(c.versione || '') + ' - <b>nautargo</b> - modalità prova</p>' +
+        '<p class="muted small" id="spazio"></p>' + '<p class="muted small">' + esc(c.nome) + ' ' + esc(c.versione || '') + ' - <b>nautargo</b> - modalità prova</p>' +
         '<div class="azioni"><button class="btn" data-x>Chiudi</button><button class="btn pri" data-c="salva">Salva</button></div>', { classe: 'stretta' });
       w.el.querySelector('[name=tema]').value = pr.tema || 'sistema';
+      try { if (navigator.storage && navigator.storage.estimate) navigator.storage.estimate().then((s) => { const e = U.$('#spazio', w.el); if (e && s && s.usage != null) e.textContent = 'Spazio usato su questo dispositivo: ' + U.peso(s.usage); }); } catch (e) { /* */ }
       w.el.onclick = async (e) => {
         const b = e.target.closest('[data-c]'); if (!b) return;
         if (b.dataset.c === 'guida') return N.Aiuto.guida();

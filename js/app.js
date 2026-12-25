@@ -107,9 +107,15 @@
   }
 
   N.Shell.avvia({
-    app: 'zeno', nome: 'zeno', titoloInVista: true, versioneSemina: 4, versione: '0.4', aiutoHome: 'board', guida: Z.GUIDA, motto: 'Board di lavoro semplici, da condividere con pochi collaboratori.', logo: LOGO, icoDoc: ico('table'),
+    app: 'zeno', nome: 'zeno', titoloInVista: true, versioneSemina: 4, versione: '0.5', aiutoHome: 'board', guida: Z.GUIDA, motto: 'Board di lavoro semplici, da condividere con pochi collaboratori.', logo: LOGO, icoDoc: ico('table'),
     titoloHome: 'Board', nuovo: 'Nuova board', vuoto: 'Nessuna board. Creane una con "Nuova board".',
     azioniHome: '<a class="btn" href="#/p/mie">' + ico('check') + 'Le mie attività</a>',
+    /* accesso di prova (nucleo 0.5): un pulsante per ruolo, riferito alla board di esempio "Trasloco" */
+    profiliProva: [
+      { ruolo: 'proprietario', utente: 'p-simo', icona: 'star', desc: 'Crea board, modifica, invita e gestisce i ruoli' },
+      { ruolo: 'editor', utente: 'p-giulia', icona: 'edit', desc: 'Modifica elementi, colonne e viste, e commenta' },
+      { ruolo: 'lettore', utente: 'p-marco', icona: 'eye', desc: 'Guarda, commenta ed esporta, senza modificare' }
+    ],
     semina,
     creaContenuto: async (d) => { await D.zeno.applica(d.id, scheletro((e1, cp) => [{ t: 'cella', el: e1, col: cp, v: [N.Shell.utente.id] }])); },
     apri: (doc, el, shell) => Z.apriBoard(doc, el, shell),

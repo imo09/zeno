@@ -3,16 +3,17 @@
 (function (N) {
   'use strict';
   const U = N.U, UI = N.UI, esc = U.esc, ico = UI.ico;
+  const PROVA = !N.D || N.D.modo === 'prova';
   const PAR = [['serve', 'A cosa serve'], ['come', 'Come funziona'], ['opzioni', 'Opzioni'], ['esempio', 'Esempio'], ['attenzione', 'Attenzione']];
 
   const A = {
     capitoli: [],
     /* capitoli comuni alle due app; ogni app aggiunge i suoi prima di questi */
     COMUNI: [
-      { id: 'accesso', titolo: 'Accesso', breve: 'Entri con la tua email: ricevi un codice a 6 cifre, oppure apri il link dell\'email.',
+      { id: 'accesso', titolo: 'Accesso', breve: 'Entri con la tua email: ricevi da noreply@nautargo.com un codice di 6 cifre, oppure apri il link dell\'email.',
         serve: 'Riconosce chi sei, così vedi solo i documenti tuoi e quelli condivisi con te.',
-        come: 'Scrivi l\'email, premi "Invia il codice" e digita il codice ricevuto. Sul telefono, con l\'app installata, il codice è più comodo del link.',
-        attenzione: 'In modalità prova il codice compare a schermo e puoi entrare come Simo, Giulia o Marco per provare i ruoli.' },
+        come: 'Scrivi l\'email, premi "Ricevi il codice" e digita il codice ricevuto: a 6 cifre entri da solo. Sul telefono, con l\'app installata, il codice è più comodo del link.',
+        attenzione: 'Il codice vale 10 minuti e si può chiedere di nuovo dopo un minuto.' + (PROVA ? ' In modalità prova l\'email non parte: il codice compare a schermo e puoi entrare con un pulsante per ogni ruolo.' : ' Dopo cinque codici errati serve chiederne uno nuovo. L\'accesso resta attivo su questo dispositivo finché non scegli Esci.') },
       { id: 'condivisione', titolo: 'Condivisione e ruoli', breve: 'Inviti dalla rubrica o con un link; ogni persona ha un ruolo: Proprietario, Editor o Lettore.',
         serve: 'Decide chi vede e chi modifica un documento.',
         come: 'Dal pulsante Condividi scegli un contatto e il ruolo, oppure crei un link con ruolo e scadenza. Chi non ha ancora un account riceve un invito che si attiva al primo accesso.',
@@ -24,8 +25,8 @@
       { id: 'sincronizzazione', titolo: 'Sincronizzazione e offline', breve: 'Il pulsante in alto dice se tutto è salvato, se ci sono modifiche in coda o se sei offline.',
         serve: 'Puoi lavorare anche senza rete: le modifiche restano in coda e partono al rientro.',
         come: 'Ogni modifica si salva subito sul dispositivo e poi sul server. Se nel frattempo qualcun altro ha cambiato la stessa cella di zeno, l\'app ti fa scegliere quale versione tenere; in iris le modifiche si fondono da sole.',
-        opzioni: '"Simula offline" serve a provare questo comportamento in modalità prova.',
-        attenzione: 'In modalità prova i dati restano in questo browser: tempo reale e presenza funzionano tra schede dello stesso browser.' },
+        opzioni: PROVA ? '"Simula offline" serve a provare questo comportamento in modalità prova.' : 'Senza rete restano leggibili i documenti già aperti su questo dispositivo.',
+        attenzione: PROVA ? 'In modalità prova i dati restano in questo browser: tempo reale e presenza funzionano tra schede dello stesso browser.' : 'Con Esci le copie tenute su questo dispositivo vengono cancellate: i documenti restano sul server.' },
       { id: 'backup', titolo: 'Backup', breve: 'Un file con tutti i tuoi documenti, da conservare dove vuoi.',
         serve: 'È la tua copia di sicurezza, anche se il servizio avesse problemi.',
         come: 'Dal menu del profilo apri Backup e premi "Scarica backup". "Ripristina da file" aggiunge i documenti come copie, senza toccare quelli esistenti.',

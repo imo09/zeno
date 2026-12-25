@@ -103,7 +103,8 @@
     };
     img.onerror = ko; img.src = url;
   });
-  U.peso = (b) => b < 1024 ? b + ' B' : b < 1048576 ? U.num(b / 1024, 0) + ' kB' : U.num(b / 1048576, 1) + ' MB';
+  /* nucleo 0.5: megabyte con due decimali */
+  U.peso = (b) => b < 1024 ? b + ' B' : b < 1048576 ? U.num(b / 1024, 0) + ' kB' : U.num(b / 1048576, 2) + ' MB';
   U.pesoDataUrl = (d) => Math.round((String(d).length - String(d).indexOf(',') - 1) * 3 / 4);
 
   N.U = U;
