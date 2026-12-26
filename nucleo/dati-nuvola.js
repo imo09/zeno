@@ -82,16 +82,37 @@
     const p = Object.assign({}, r.profilo); if (typeof r.haPassword === 'boolean') p.haPassword = r.haPassword;
     ricorda(p, r.token, corta); dove.set('np:codiceIl', daCodice ? String(Date.now()) : null); return p;
   }
+  /* archivi che le app aprono sul dispositivo per le copie dei documenti (le lavagne di iris): chi ne apre uno lo dichiara con
+     N.Nuvola.tieni(nome), e l'elenco resta in localStorage. Così l'uscita li cancella tutti con certezza, anche dove il browser
+     non sa elencare gli archivi (indexedDB.databases non c'è ovunque) */
+  const ARCHIVI = 'np:archivi';
+  const archivi = () => { try { const l = JSON.parse(ls.get(ARCHIVI) || '[]'); return Array.isArray(l) ? l.filter((x) => typeof x === 'string' && x) : []; } catch (e) { return []; } };
+  const tieni = (nome) => { const l = archivi(); if (nome && !l.includes(nome)) { l.push(String(nome)); ls.set(ARCHIVI, JSON.stringify(l)); } };
+  /* la cancellazione di un archivio ancora aperto aspetta che chi lo usa lo chiuda: il nome esce dall'elenco solo a cosa fatta */
+  const cancella = (nome) => new Promise((ok) => {
+    let r = null; try { r = indexedDB.deleteDatabase(nome); } catch (e) { return ok(false); }
+    r.onsuccess = () => { const l = archivi().filter((x) => x !== nome); ls.set(ARCHIVI, l.length ? JSON.stringify(l) : null); ok(true); };
+    r.onerror = () => ok(false); r.onblocked = () => ok(false);
+  });
+  /* tutto ciò che il dispositivo tiene dei documenti: copie delle letture e dei file, archivi delle lavagne e ciò che l'app dichiara
+     con `pulisci` nella sua configurazione (appunti, filtri, code). Si svuota all'uscita, quando la sessione cade e all'avvio se non
+     c'è più una sessione (quella breve finisce con il browser, ma le copie no) */
+  async function svuotaCopie() {
+    try { for (const k of await KV.chiavi('nv')) await KV.del(k); } catch (e) { /* */ }
+    const nomi = archivi();
+    try { if (indexedDB.databases) for (const d of await indexedDB.databases()) { if (d.name && d.name.indexOf('iris-lavagna:') === 0 && !nomi.includes(d.name)) nomi.push(d.name); } } catch (e) { /* vale l'elenco */ }
+    nomi.forEach((x) => cancella(x));
+    try { const c = N.Shell && N.Shell.cfg; if (c && c.pulisci) await c.pulisci(); } catch (e) { console.error(e); }
+  }
   async function pulisci() {
     token = null; io = null; svuota(dove); Breve.lascia();
     Object.keys(canali).forEach((k) => ferma(canali[k]));
-    try { for (const k of await KV.chiavi('nv')) await KV.del(k); } catch (e) { /* */ }
-    try { if (indexedDB.databases) for (const d of await indexedDB.databases()) { if (d.name && d.name.indexOf('iris-lavagna:') === 0) indexedDB.deleteDatabase(d.name); } } catch (e) { /* */ }
+    await svuotaCopie();
   }
   function scaduta() {
     token = null; io = null; svuota(dove); Breve.lascia();
     Object.keys(canali).forEach((k) => ferma(canali[k]));
-    KV.chiavi('nv').then((ks) => ks.forEach((k) => KV.del(k).catch(() => { /* */ }))).catch(() => { /* */ });
+    svuotaCopie();
     if (N.Shell) N.Shell.sessioneCaduta('Sessione scaduta: entra di nuovo');
   }
 
@@ -219,8 +240,10 @@
     },
     /* chi è collegato. Al primo giro una scheda senza sessione chiede quella breve alle altre schede aperte */
     async utente() {
-      if (!chiesto && !token) { chiesto = true; const s = await Breve.chiedi(); if (s && typeof s.token === 'string' && s.token && s.profilo && typeof s.profilo === 'object' && !token) { ricorda(s.profilo, s.token, true); ss.set('np:codiceIl', s.codiceIl ? String(+s.codiceIl || 0) : null); } }
-      chiesto = true; if (!token) return null;
+      const primo = !chiesto; chiesto = true;
+      if (primo && !token) { const s = await Breve.chiedi(); if (s && typeof s.token === 'string' && s.token && s.profilo && typeof s.profilo === 'object' && !token) { ricorda(s.profilo, s.token, true); ss.set('np:codiceIl', s.codiceIl ? String(+s.codiceIl || 0) : null); } }
+      /* nessuna sessione (quella breve è finita con il browser): prima della schermata di accesso spariscono le copie rimaste */
+      if (!token) { if (primo) await svuotaCopie(); return null; }
       try {
         const p = await chiama('accesso.utente', []); if (!p) { scaduta(); return null; }
         if (p.haPassword === undefined && io && io.id === p.id && io.haPassword !== undefined) p.haPassword = io.haPassword;
@@ -239,13 +262,15 @@
   };
 
   /* invito via email: il link fa leggere, non fa entrare. Per entrare il server manda il codice all'indirizzo invitato (che il browser
-     non conosce per intero) e lo verifica con il token dell'invito. Sono chiamate senza sessione */
+     non conosce per intero) e lo verifica con il token dell'invito. Sono chiamate senza sessione. La "richiesta" che lega il codice a
+     chi lo ha chiesto porta con sé il token dell'invito: resta nella scheda (sessionStorage), quanto basta per il passo di accesso
+     anche se la pagina si ricarica, e non sul dispositivo */
   D.invito = {
     leggi: (t) => chiama('invito.leggi', [t], ''),
-    async codice(t) { const r = await chiama('invito.codice', [t], ''); if (r && r.richiesta) ls.set('np:richiesta', JSON.stringify({ e: 'invito:' + t, r: r.richiesta })); return r; },
+    async codice(t) { const r = await chiama('invito.codice', [t], ''); if (r && r.richiesta) ss.set('np:richiesta', JSON.stringify({ e: 'invito:' + t, r: r.richiesta })); return r; },
     async entra(t, codice, richiesta, resta) {
-      let q = null; try { q = JSON.parse(ls.get('np:richiesta') || 'null'); } catch (e) { q = null; }
-      const r = await chiama('invito.entra', [t, codice, richiesta || (q && q.e === 'invito:' + t ? q.r : ''), quanto(resta)], ''); ls.set('np:richiesta', null); lettura = null;
+      let q = null; try { q = JSON.parse(ss.get('np:richiesta') || 'null'); } catch (e) { q = null; }
+      const r = await chiama('invito.entra', [t, codice, richiesta || (q && q.e === 'invito:' + t ? q.r : ''), quanto(resta)], ''); ss.set('np:richiesta', null); lettura = null;
       return { profilo: dentro(r, corta(resta), true), documento: r.documento, nuovo: !!r.nuovo };
     }
   };
@@ -311,5 +336,12 @@
   });
 
   N.D = D;
-  N.Nuvola = { api: API, scheda: SCHEDA, canale, scarto: 0 };
+  /* il documento non è più mio (tolto dai collaboratori): sul dispositivo non ne resta la copia */
+  D.dimentica = async (docId) => {
+    const segno = JSON.stringify(String(docId));
+    try { for (const k of await KV.chiavi('nv:')) { if (String(k).indexOf(segno) > 0) await KV.del(k); } } catch (e) { /* */ }
+    archivi().filter((x) => x.slice(x.indexOf(':') + 1) === String(docId)).forEach((x) => cancella(x));
+  };
+
+  N.Nuvola = { api: API, scheda: SCHEDA, canale, scarto: 0, tieni };
 })(window.N = window.N || {});

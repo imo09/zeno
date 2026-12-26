@@ -38,12 +38,26 @@
   /* lasciapassare dall'altra app (#/passa/<gettone>): il gettone si toglie dall'indirizzo appena letto, prima di qualunque altra cosa.
      Restituisce null se l'indirizzo non è un passaggio, una stringa vuota se il gettone non ha una forma valida */
   const GETTONE = /^[A-Za-z0-9._~-]{8,300}$/;
+  /* token e codici non restano nell'indirizzo né nella cronologia: letti, la voce in uso viene sostituita (senza `hashchange`) */
+  const indirizzo = (h) => { try { history.replaceState(null, '', location.pathname + location.search + '#/' + (h || '')); } catch (e) { location.hash = '#/' + (h || ''); } };
   const prendiPassa = () => {
     const m = /^#\/?passa(?:\/([^/?#]*))?/.exec(location.hash || ''); if (!m) return null;
-    try { history.replaceState(null, '', location.pathname + location.search + '#/'); } catch (e) { location.hash = '#/'; }
+    indirizzo('');
     return GETTONE.test(m[1] || '') ? m[1] : '';
   };
   let passa = prendiPassa();
+  /* il passaggio vale senza domande solo se la pagina è stata caricata arrivando dall'altra app: lo dice il browser (document.referrer,
+     di cui tra origini diverse resta l'origine), non l'indirizzo. Un link ricevuto, scritto a mano o aperto da un altro sito non lo è;
+     nemmeno un link dentro le app, che aprono gli indirizzi scritti dalle persone senza dire da dove si arriva (noreferrer) */
+  const dallAltraApp = () => {
+    try {
+      const da = new URL(document.referrer).origin, K = (N.CONFIG || {}).app || {}, qui = (Shell.cfg || {}).app;
+      return da !== location.origin && Object.keys(K).some((k) => k !== qui && new URL(K[k]).origin === da);
+    } catch (e) { return false; }
+  };
+  /* ciò che la scheda tiene da parte tra un passo e l'altro (sessionStorage): il codice di un link con ruolo in attesa dell'accesso,
+     il link con cui si sta leggendo da ospiti */
+  const inScheda = (k, v) => { try { if (v === undefined) return JSON.parse(sessionStorage.getItem(k) || 'null'); if (v === null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return v === undefined ? null : false; } };
 
   /* moduli con la password: campo con il pulsante per mostrarla, errore dentro il riquadro del campo (uno alla volta), avviso del blocco
      maiuscole, pulsante che mostra il lavoro in corso (la derivazione della chiave dura di proposito) */
@@ -82,6 +96,7 @@
   const Shell = {
     cfg: null, utente: null, vista: null, doc: null, persone: {}, versione: '', aggiorna: null, backupDaFare: undefined, ultimoBackup: null,
     async avvia(cfg) {
+      if (N.Avvio && N.Avvio.cornice) return; /* dentro la cornice di un'altra pagina l'app non parte: lo dice nucleo/avvio.js */
       Shell.cfg = cfg; Shell.versione = (N.APP || {}).versione || cfg.versione || ''; /* la versione si scrive solo in versione.js */
       if (N.Aiuto) N.Aiuto.capitoli = (cfg.guida || []).concat(N.Aiuto.COMUNI);
       document.documentElement.dataset.app = cfg.app;
@@ -112,18 +127,25 @@
         Shell.utente = await D.accesso.utente();
       } catch (e) { console.error(e); return Shell.guasto(e); }
       Shell.tema(); Shell.archivio();
-      if (passa !== null) { const g = passa; passa = null; return Shell.passaggio(g); }
+      if (passa !== null) { const g = passa; passa = null; return Shell.passaggio(g, dallAltraApp()); }
       return Shell.disegna();
     },
     /* arrivo dall'altra app con il lasciapassare: se vale si entra come la stessa persona; se non vale più (scaduto, già usato, chiesto
-       per un'altra app) resta ciò che c'era: la sessione di prima, oppure la schermata di accesso normale. Una sessione già aperta non
-       si sostituisce mai in silenzio: se il passaggio è di un'altra persona si chiede conferma, dicendo chi c'è e chi arriva */
-    async passaggio(g) {
+       per un'altra app) resta ciò che c'era: la sessione di prima, oppure la schermata di accesso normale. Il gettone non è legato al
+       browser che lo ha chiesto, quindi chiunque può preparare un link che fa entrare nel proprio conto: senza domande si entra solo
+       se `fidato` (la pagina è stata caricata arrivando dall'altra app); altrimenti prima di consumare il gettone si chiede conferma.
+       Una sessione già aperta non si sostituisce mai in silenzio: se il passaggio è di un'altra persona si chiede conferma, dicendo
+       chi c'è e chi arriva. A ingresso fatto un avviso dice con quale conto si è collegati */
+    async passaggio(g, fidato) {
       const prima = Shell.utente, chi = (x) => (x.nome ? x.nome + ' (' + x.email + ')' : x.email || 'un altro utente'); let p = null;
       if (prima) await Shell.disegna();
+      if (g && !fidato) {
+        if (!prima) await Shell.accesso(U.$('#app'));
+        if (!(await UI.conferma('Entrare da un link?', 'Stai per entrare in un conto da un link. Se non l\'hai chiesto tu, annulla.', 'Continua'))) return;
+      }
       const chiedi = (nuovo, attuale) => UI.conferma('Entrare come un altro utente?', 'Sei collegato come ' + chi(attuale) + '. Il passaggio dall\'altra app è di ' + chi(nuovo) + ': conferma solo se lo hai chiesto tu.', 'Entra come ' + (nuovo.nome || nuovo.email || 'un altro utente'));
       try { if (g) p = await D.accesso.usaLasciapassare(g, chiedi); } catch (e) { if (e.codice === 'rete' && !Shell.utente) Shell.errAccesso = e.message; else if (!e.codice) console.error(e); }
-      if (p && (!prima || p.id !== prima.id)) return Shell.entrato(p);
+      if (p && (!prima || p.id !== prima.id)) { await Shell.entrato(p); const u = Shell.utente; if (u) UI.toast('Collegato come ' + (u.nome || u.email || 'utente')); return; }
       if (prima) return;
       if (!Shell.errAccesso) Shell.notaAccesso = 'Il passaggio dall\'altra app non è più valido: entra qui.';
       return Shell.disegna();
@@ -206,9 +228,15 @@
 
     async disegna() {
       UI.chiudiPop();
-      const root = U.$('#app'), rt = Shell.rotta(), o = Shell.ospite;
-      if (rt.r === 'passa') return Shell.passaggio(prendiPassa());
-      /* chi sta leggendo con un link resta dov'è finché l'indirizzo è lo stesso */
+      const root = U.$('#app'), o = Shell.ospite; let rt = Shell.rotta();
+      if (rt.r === 'passa') return Shell.passaggio(prendiPassa(), false);
+      /* link di lettura e link dell'email d'invito: il codice passa dall'indirizzo alla scheda (sessionStorage) e l'indirizzo diventa
+         #/ospite, così la pagina si può ricaricare ma il codice non resta a vista né nella cronologia; dove la scheda non può tenerlo
+         resta nell'indirizzo, come unico modo per ricaricare. Lasciata la lettura, la scheda lo dimentica */
+      if ((rt.r === 'leggi' || rt.r === 'invito') && rt.id) { if (inScheda('np:ospite', rt) && (inScheda('np:ospite') || {}).id === rt.id) indirizzo('ospite'); }
+      else if (rt.r === 'ospite') { const s = inScheda('np:ospite'); if (s && (s.r === 'leggi' || s.r === 'invito') && typeof s.id === 'string' && s.id) rt = { r: s.r, id: s.id }; else { rt = { r: '', id: '' }; indirizzo(''); } }
+      else inScheda('np:ospite', null);
+      /* chi sta leggendo con un link resta dov'è finché il link è lo stesso */
       if (o && Shell.vista && ((rt.r === 'leggi' && !o.invito && rt.id === o.codice) || (rt.r === 'invito' && rt.id === o.invito))) return;
       if (Shell.vista && (o || rt.r !== 'd' || !Shell.doc || rt.id !== Shell.doc.id)) { try { Shell.vista.chiudi && Shell.vista.chiudi(); } catch (e) { console.error(e); } Shell.vista = null; Shell.doc = null; Pres.esci(); }
       if (o) { D.ospite.esci(); Shell.ospite = null; Shell.doc = null; Shell.persone = Shell.utente ? await D.profilo.leggi() : {}; }
@@ -218,25 +246,24 @@
         let info = null; try { info = await D.invito.leggi(rt.id); } catch (e) { if (e.codice !== 'link') return Shell.schermo(root, 'Il link non si apre', e.message || 'Riprova tra poco.', [{ testo: 'Riprova', fai: () => Shell.disegna() }]); }
         if (info) return Shell.daLink(root, info.lettura ? info.codiceLettura : null, { token: rt.id, info });
         /* non è un invito via email: può essere un link con ruolo creato prima che avessero la loro rotta */
-        rt.r = 'link';
+        rt.r = 'link'; inScheda('np:ospite', null);
       }
+      /* link con ruolo: il codice vale più volte, quindi esce subito dall'indirizzo e aspetta nella scheda; chi non è collegato prima
+         accede, poi (senza ricaricare) gli si chiede se unirsi al documento */
+      if (rt.r === 'link') { if (rt.id) inScheda('np:invito', rt.id); indirizzo(''); rt = { r: '', id: '' }; }
+      /* link dell'email di accesso: il token esce dall'indirizzo appena letto, anche se poi non lo si usa */
+      let tokenAccesso = ''; if (rt.r === 'accesso') { tokenAccesso = rt.id; indirizzo(''); rt = { r: '', id: '' }; }
       if (!Shell.utente) {
-        if (rt.r === 'link') { try { sessionStorage.setItem('np:invito', rt.id); } catch (e) { /* */ } }
-        if (rt.r === 'accesso' && rt.id) {
+        if (tokenAccesso) {
           /* con il server il link non agisce alla sola apertura: serve un gesto, così né un programma che legge la posta né un link ricevuto da altri fanno entrare da soli */
           let resta = mem(localStorage, 'np:resta') !== '0';
-          if (D.modo !== 'prova') { await Shell.accesso(root); const r = await Shell.confermaLink(resta); if (!r) return Shell.vai(''); resta = r.resta; }
-          try { return Shell.entrato(await D.accesso.verificaLink(rt.id, resta), { daCodice: true }); } catch (e) { Shell.errAccesso = e.message; return Shell.vai(''); }
+          if (D.modo !== 'prova') { await Shell.accesso(root); const r = await Shell.confermaLink(resta); if (!r) return; resta = r.resta; }
+          try { return Shell.entrato(await D.accesso.verificaLink(tokenAccesso, resta), { daCodice: true }); } catch (e) { Shell.errAccesso = e.message; }
         }
         const err = Shell.errAccesso, nota = Shell.notaAccesso; Shell.errAccesso = null; Shell.notaAccesso = null;
         return Shell.accesso(root, err, nota);
       }
-      if (rt.r === 'accesso') return Shell.vai('');
-      /* link con ruolo: chi lo apre entra tra i collaboratori con quel ruolo */
-      if (rt.r === 'link') {
-        if (D.modo !== 'prova' && !(await UI.conferma('Unirti al documento?', 'Con questo link entri tra i collaboratori di un documento: gli altri vedranno il tuo nome.', 'Unisciti'))) return Shell.vai('');
-        try { const doc = await D.condivisione.usaLink(rt.id); UI.toast('Sei stato aggiunto al documento'); return Shell.vai('d/' + doc); } catch (e) { UI.errore(e); return Shell.vai(''); }
-      }
+      const daUnire = inScheda('np:invito'); if (daUnire) inScheda('np:invito', null);
       if (rt.r === 'd' && Shell.doc && Shell.doc.id === rt.id) return;
       root.innerHTML = '<div class="guscio"><header class="top" id="top"></header><main class="vista" id="vista"></main></div>';
       UI.posaStriscia();
@@ -249,8 +276,15 @@
         return;
       }
       Shell.barra();
+      /* link con ruolo: chi lo apre entra tra i collaboratori con quel ruolo, dopo averlo confermato sulla pagina iniziale */
+      if (typeof daUnire === 'string' && daUnire) {
+        await Shell.home(U.$('#vista'));
+        if (D.modo !== 'prova' && !(await UI.conferma('Unirti al documento?', 'Con questo link entri tra i collaboratori di un documento: gli altri vedranno il tuo nome.', 'Unisciti'))) return;
+        try { const doc = await D.condivisione.usaLink(daUnire); UI.toast('Sei stato aggiunto al documento'); return Shell.vai('d/' + doc); } catch (e) { return UI.errore(e); }
+      }
       if (rt.r === 'gestione') { if (Shell.utente.master) return Shell.gestione(U.$('#vista')); return Shell.vai(''); }
-      const pag = Shell.cfg.pagine && Shell.cfg.pagine[rt.id];
+      /* le pagine dell'app si cercano solo tra quelle dichiarate, mai tra le proprietà ereditate (#/p/constructor) */
+      const pagine = Shell.cfg.pagine, pag = pagine && Object.prototype.hasOwnProperty.call(pagine, rt.id) ? pagine[rt.id] : null;
       if (rt.r === 'p' && pag) return pag.disegna(U.$('#vista'), Shell);
       return Shell.home(U.$('#vista'));
     },
@@ -263,8 +297,8 @@
       root.querySelector('.azioni').onclick = (e) => { const b = e.target.closest('[data-i]'); if (b) azioni[+b.dataset.i].fai(); };
     },
     /* lettura con il link (ospite): il documento in sola lettura, anche senza conto. `codice` è il codice di lettura; `inv` c'è se si
-       arriva dal link di un invito via email ({ token, info }). Codice e token restano nell'indirizzo, così la pagina si può ricaricare:
-       sono già nel link che la persona ha ricevuto, e in memoria non diventano mai una sessione */
+       arriva dal link di un invito via email ({ token, info }). Codice e token restano nella scheda finché si legge (vedi disegna),
+       così la pagina si può ricaricare: sono già nel link che la persona ha ricevuto, e non diventano mai una sessione */
     async daLink(root, codice, inv) {
       const c = Shell.cfg, info = inv && inv.info, altrove = (app, coda) => (app && app !== c.app && Shell.indirizzo(app) ? Shell.indirizzo(app) + '/#/' + coda : '');
       if (info) {
@@ -342,7 +376,7 @@
         (pos.length > 1 ? '<nav class="selapp' + (pos.length > 2 ? ' largo' : '') + '" id="selapp" aria-label="Cambia app">' + pos.map((p) => '<a href="' + esc(p.vista ? '#/p/' + p.vista : Shell.posAttiva(p) ? '#/' : Shell.indirizzo(p.app) + '/') + '" data-pos="' + esc(p.id) + '"' + (Shell.posAttiva(p) ? ' aria-current="page"' : '') + '>' + esc(p.nome) + '</a>').join('') + '</nav>' : '') +
         (d && !c.titoloInVista ? '<span class="sep">/</span><button class="titolo" data-c="rinomina" title="' + (P.modifica ? 'Rinomina' : '') + '"' + (P.modifica ? '' : ' disabled') + '>' + esc(d.titolo) + '</button><span class="chip ruolo">' + UI.ruolo(d.ruolo) + (d.titolare ? ', titolare' : '') + '</span>' : '') +
         '<span class="sp"></span><span class="pres" id="pres"></span><button class="stato" id="stato" data-pop data-c="stato"></button>' +
-        (d ? '<button class="btn sm" data-c="condividi" aria-label="Condividi">' + ico('share') + '<span class="solo-l">Condividi</span></button>' : '') +
+        (d ? '<button class="btn sm" data-c="condividi" aria-label="' + (P.invita ? 'Condividi' : 'Persone') + '">' + ico(P.invita ? 'share' : 'users') + '<span class="solo-l">' + (P.invita ? 'Condividi' : 'Persone') + '</span></button>' : '') +
         '<button class="ib0 ing" id="ing" data-c="impostazioni">' + ico('gear') + '</button>' +
         '<button class="ib0 me' + (manca ? ' punto' : '') + '" data-pop data-c="me" aria-label="Menu utente' + (manca ? ': manca la password' : '') + '">' + UI.avatar(u, 32) + '</button>';
       Shell.disegnaStato(); Shell.disegnaPres(); Shell.disegnaPromemoria();
@@ -442,9 +476,11 @@
         w.chiudi(); Shell.utente = null; Shell.archivio(); Shell.vai(''); Shell.disegna(); UI.toast('Conto eliminato');
       };
     },
+    /* il mio ruolo è cambiato, o non sono più nel documento: in quel caso sul dispositivo non ne resta la copia */
     async ricontrollaRuolo() {
+      const id = (Shell.doc || {}).id;
       try { const d = await D.documenti.apri(Shell.doc.id); if (d.ruolo !== Shell.doc.ruolo) { UI.toast('Il tuo ruolo è cambiato: ' + UI.ruolo(d.ruolo)); Shell.doc = null; Shell.disegna(); } }
-      catch (e) { UI.toast('Non hai più accesso a questo documento'); Shell.doc = null; Shell.vai(''); }
+      catch (e) { UI.toast('Non hai più accesso a questo documento'); Shell.doc = null; Shell.vai(''); if (id && e.codice && e.codice !== 'rete' && D.dimentica) D.dimentica(id); }
     },
 
     /* nucleo 0.5: ingresso dopo l'accesso (anche dal link dell'email e dal lasciapassare). Dopo una verifica con il codice o con il link
@@ -453,13 +489,12 @@
     async entrato(p, opz) {
       if (Shell.ospite) { try { Shell.vista && Shell.vista.chiudi && Shell.vista.chiudi(); } catch (e) { console.error(e); } Shell.vista = null; Shell.doc = null; Pres.esci(); D.ospite.esci(); Shell.ospite = null; }
       Shell.utente = p; Shell.persone = await D.profilo.leggi(); Shell.tema(); Shell.archivio();
-      try { if (p.email && !p.prova) localStorage.setItem('np:ultimaEmail', p.email); } catch (e) { /* */ }
+      try { if (p.email && !p.prova) localStorage.setItem('np:ultimaEmail', p.email); } catch (e) { /* */ } /* resta anche dopo l'uscita: lo dichiara l'informativa */
       try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) { /* */ }
       if (!p.nome) { const n = await UI.chiedi('Come ti chiami?', '', 'Nome visibile ai collaboratori'); if (n) { Shell.utente = await D.profilo.salva({ nome: n }); Shell.persone = await D.profilo.leggi(); } } /* il nome appena scelto vale subito anche tra le persone: autore, avatar */
       if (opz && opz.daCodice && Shell.passwordManca() && !mem(localStorage, 'np:pwdopo:' + Shell.utente.id)) await Shell.passoPassword();
-      let inv = null; try { inv = sessionStorage.getItem('np:invito'); sessionStorage.removeItem('np:invito'); } catch (e) { /* */ }
-      const qui = Shell.rotta();
-      if (opz && opz.poi) { if (location.hash === '#/' + opz.poi) Shell.disegna(); else Shell.vai(opz.poi); } else if (inv) Shell.vai('link/' + inv); else if (qui.r === 'accesso') Shell.vai(''); else Shell.disegna();
+      /* un link con ruolo aperto prima dell'accesso aspetta nella scheda: lo raccoglie il disegno, che chiede se unirsi al documento */
+      if (opz && opz.poi) { inScheda('np:invito', null); if (location.hash === '#/' + opz.poi) Shell.disegna(); else Shell.vai(opz.poi); } else Shell.disegna();
     },
 
     /* accesso: una sola schermata con email, password e "Resta collegato", più il codice via email, con cui nasce il conto e che resta
@@ -623,9 +658,9 @@
       const docs = await D.documenti.elenca(c.app);
       /* "Tue": i documenti di cui si è Admin; quelli di cui non si è titolare lo dicono (di chi sono, e l'etichetta Admin). Nel cestino: gli Admin ripristinano, solo il titolare elimina per sempre */
       const miei = docs.filter((d) => d.ruolo === 'admin' && !d.eliminato), cond = docs.filter((d) => d.ruolo !== 'admin' && !d.eliminato), cest = docs.filter((d) => d.eliminato && d.ruolo === 'admin');
-      const scheda = (d) => '<a class="dcard" data-doc="' + d.id + '" href="#/d/' + d.id + '"><span class="dico">' + c.icoDoc + '</span><span class="dtx"><b>' + esc(d.titolo) + '</b><small class="muted">' + esc(U.fa(d.modificato)) + (d.titolare ? '' : ' - di ' + esc(Shell.nome(d.proprietario))) + '</small></span>' +
+      const scheda = (d) => '<a class="dcard" data-doc="' + esc(d.id) + '" href="#/d/' + esc(d.id) + '"><span class="dico">' + c.icoDoc + '</span><span class="dtx"><b>' + esc(d.titolo) + '</b><small class="muted">' + esc(U.fa(d.modificato)) + (d.titolare ? '' : ' - di ' + esc(Shell.nome(d.proprietario))) + '</small></span>' +
         '<span class="dmem">' + d.membri.slice(0, 3).map((m) => UI.avatar(Shell.profiloDi(m), 22)).join('') + '</span>' + (d.titolare ? '' : '<span class="chip">' + UI.ruolo(d.ruolo) + '</span>') +
-        '<button class="ib0" data-pop data-m="' + d.id + '" aria-label="Azioni">' + ico('menu') + '</button></a>';
+        '<button class="ib0" data-pop data-m="' + esc(d.id) + '" aria-label="Azioni">' + ico('menu') + '</button></a>';
       /* pagina iniziale del tutto vuota (nessun documento proprio o condiviso fuori dal cestino): porta la classe "vuota" e, se l'app
          dichiara un suo benvenuto (cfg.benvenuto), le sezioni vuote non si disegnano: al loro posto c'è ciò che l'app mette con decoraHome */
       const vuota = !miei.length && !cond.length, sezioni = !(vuota && c.benvenuto);
@@ -772,7 +807,7 @@
       let r = [];
       const lista = async () => {
         r = await D.rubrica.elenca(); const el = U.$('#rlist', w.el); U.$$('.altri', w.el).forEach((x) => x.remove());
-        el.innerHTML = r.length ? r.map((c) => '<div class="prow">' + UI.avatar({ id: c.utente || c.email, nome: c.nome }, 30) + '<span class="ptx"><b>' + esc(c.nome) + '</b><small class="muted">' + esc(c.email) + (c.utente ? '' : ' - non ancora registrato') + '</small></span><button class="ib0" data-del="' + c.id + '" aria-label="Rimuovi ' + esc(c.nome) + '">' + ico('trash') + '</button></div>').join('') : '<p class="muted">Nessun contatto: aggiungi nome ed email esatta.</p>';
+        el.innerHTML = r.length ? r.map((c) => '<div class="prow">' + UI.avatar({ id: c.utente || c.email, nome: c.nome }, 30) + '<span class="ptx"><b>' + esc(c.nome) + '</b><small class="muted">' + esc(c.email) + (c.utente ? '' : ' - non ancora registrato') + '</small></span><button class="ib0" data-del="' + esc(c.id) + '" aria-label="Rimuovi ' + esc(c.nome) + '">' + ico('trash') + '</button></div>').join('') : '<p class="muted">Nessun contatto: aggiungi nome ed email esatta.</p>';
         UI.accorcia(el, PRIMI, 'rubrica');
       };
       const prova = async (f) => { try { await f(); } catch (er) { UI.errore(er); } await lista().catch(() => { /* */ }); };

@@ -81,7 +81,8 @@
     return '<span class="av" style="width:' + s + 'px;height:' + s + 'px;background:' + U.colore(p.id || p.utente || p.email) + ';font-size:' + Math.round(s * 0.4) + 'px" title="' + esc(nome) + '">' + esc(U.iniziali(nome)) + '</span>';
   };
   /* i ruoli che si assegnano sono tre; "ospite" è chi legge con un link. Il titolare è un Admin con un contrassegno a parte */
-  UI.ruolo = (r) => ({ admin: 'Admin', editor: 'Editor', lettore: 'Lettore', ospite: 'Sola lettura' }[r] || String(r || ''));
+  /* un ruolo che il nucleo non conosce arriva da fuori: si mostra, ma mai come marcatura */
+  UI.ruolo = (r) => { const R = { admin: 'Admin', editor: 'Editor', lettore: 'Lettore', ospite: 'Sola lettura' }; return Object.prototype.hasOwnProperty.call(R, r) ? R[r] : esc(String(r || '')); };
 
   /* avvisi brevi in basso, con azione facoltativa (es. Annulla). Durano 4 secondi, 6 con un'azione (opz.durata, in secondi, per cambiare).
      Al massimo tre insieme: quando ne arriva un altro esce la notizia più vecchia; un avviso con un'azione resta per tutto il suo tempo. */

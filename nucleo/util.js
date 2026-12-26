@@ -46,6 +46,11 @@
     const n = Number(s); return isNaN(n) ? null : n;
   };
 
+  /* un foglio di calcolo legge come formula un testo che comincia con = + - @ (o con una tabulazione o un ritorno a capo): uno spazio
+     davanti lo lascia testo. Va messo sulle celle di testo scritte dalle persone, non sui numeri (un negativo comincia con "-");
+     U.csvPulito lo toglie in lettura */
+  U.csvSicuro = (s) => { const t = s == null ? '' : String(s); return /^[=+\-@\t\r]/.test(t) ? ' ' + t : t; };
+  U.csvPulito = (s) => String(s == null ? '' : s).replace(/^ (?=[=+\-@\t\r])/, '');
   /* CSV in formato italiano: separatore ";", virgolette doppie, BOM UTF-8 per Excel */
   U.csvScrivi = (righe) => '﻿' + righe.map((r) => r.map((c) => {
     const s = c == null ? '' : String(c);
@@ -78,7 +83,7 @@
   /* file */
   U.scarica = (contenuto, nome, tipo) => {
     const blob = contenuto instanceof Blob ? contenuto : new Blob([contenuto], { type: tipo || 'application/octet-stream' });
-    /* nell'anteprima pubblicata su claude.ai i download passano dalla capacità "downloads" */
+    /* nell'anteprima incorporata i download passano dalla capacità dell'ospite */
     if (typeof window !== 'undefined' && window.__INLINE__ && window.claude && window.claude.use) {
       window.claude.use('downloads').then((d) => { if (!d) throw { code: 'unavailable' }; return d.save({ filename: nome, data: blob }); })
         .catch((e) => { if (e && e.code === 'declined') return; if (N.UI) N.UI.toast('In questa anteprima il download di questo file non è disponibile; nell\'app pubblicata sì', 'bad'); });

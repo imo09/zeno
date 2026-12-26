@@ -20,6 +20,11 @@
   };
   try { A.tema(); mq('(prefers-color-scheme: dark)').addEventListener('change', () => A.tema()); } catch (e) { /* */ }
 
+  /* dentro la cornice di un'altra pagina l'app non parte: chi la incornicia potrebbe far cliccare i suoi comandi senza che si veda
+     che cosa sono. La regola vera sarebbe un'intestazione del server (frame-ancestors), che da una pagina statica non si può dare;
+     fa eccezione l'anteprima incorporata. Il guscio guarda A.cornice e non si avvia */
+  try { A.cornice = window.top !== window.self && !window.__INLINE__; } catch (e) { A.cornice = true; }
+
   /* schermata di avvio: "tempo" (predefinita), "tocco" oppure "no" */
   A.modo = () => (A.MODI.includes(A.avv) ? A.avv : 'tempo');
   A.imposta = (m) => { if (A.MODI.includes(m)) { A.avv = m; ls('np:avvio', m); } };
@@ -30,7 +35,7 @@
   try {
     const modo = A.modo(); let vista = false;
     try { vista = sessionStorage.getItem('np:visto') === '1'; sessionStorage.setItem('np:visto', '1'); } catch (e) { /* */ }
-    if (!vista && modo !== 'no' && !(modo === 'tempo' && mq('(prefers-reduced-motion: reduce)').matches)) {
+    if (!A.cornice && !vista && modo !== 'no' && !(modo === 'tempo' && mq('(prefers-reduced-motion: reduce)').matches)) {
       let orologio = 0, el = null;
       const esci = (e) => {
         if (e && e.type === 'keydown' && e.key !== 'Enter' && e.key !== ' ' && e.key !== 'Escape') return;
@@ -53,8 +58,13 @@
   } catch (e) { delete radice.dataset.avvio; }
 
   /* guardia: se a pagina caricata l'app non ha disegnato nulla entro 8 secondi lo dice, invece di restare muta */
+  addEventListener('load', () => {
+    if (!A.cornice) return; const b = document.querySelector('#app > .boot'); if (!b) return;
+    const a = testo('a', 'btn pri', 'Apri ' + (APP.nome || 'l\'app')); a.href = location.href.split('#')[0]; a.target = '_blank'; a.rel = 'noopener';
+    b.textContent = ''; b.append(testo('p', '', (APP.nome || 'L\'app') + ' non si apre dentro un\'altra pagina.'), a);
+  });
   addEventListener('load', () => setTimeout(() => {
-    const b = document.querySelector('#app > .boot'); if (!b) return;
+    const b = document.querySelector('#app > .boot'); if (!b || A.cornice) return;
     b.textContent = ''; const r = testo('button', 'btn pri', 'Ricarica'); r.onclick = () => location.reload();
     b.append(testo('p', '', (APP.nome || 'L\'app') + ' non riesce a partire.'), testo('p', 'small', 'I dati salvati non sono stati toccati.'), r);
   }, 8000));
