@@ -22,6 +22,8 @@ const ASSETS = [
   'js/csv.js',
   'js/dettaglio.js',
   'js/guida.js',
+  'js/modelli.js',
+  'js/partenze.js',
   'js/viste.js',
   'manifest.webmanifest',
   'nucleo/aiuto.js',

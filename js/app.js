@@ -1,4 +1,5 @@
-/* zeno - avvio dell'app: configurazione del guscio, board nuova (vuota o da un modello), "Le mie attività", backup, dati di prova */
+/* zeno - avvio dell'app: configurazione del guscio, contenuto di una board nuova (vuota, da un modello del catalogo o da una
+   tua board), "Le mie attività", backup, dati di prova. La scelta di partenza si fa in js/partenze.js */
 (function (N) {
   'use strict';
   const U = N.U, UI = N.UI, D = N.D, esc = U.esc, ico = UI.ico;
@@ -18,12 +19,13 @@
       { t: 'crea', tab: 'elementi', dati: { id: e1, gruppo: g1, nome: 'Primo elemento', descrizione: '', ordine: 1 } }
     ].concat(extra ? extra(e1, cp) : []);
   }
+  Z.scheletro = scheletro;
 
-  /* board nuova da un modello: stessi gruppi, colonne ed elementi di una board esistente. Ripartono da zero i campi
-     che raccontano il lavoro svolto (stato, owner, date, caselle), i commenti, gli allegati e lo storico */
-  const DA_MODELLO = ['testo', 'numero', 'valutazione', 'dropdown', 'link'];
-  async function daModello(d, idModello) {
-    const b = Z.sana(await D.zeno.carica(idModello)), calc = D.zeno.calcola(b), ora = U.ora(), io = N.Shell.utente.id, id = {};
+  /* board nuova da una tua board: stessi gruppi, colonne ed elementi. Ripartono da zero i campi che raccontano il lavoro
+     svolto (stato, owner, date, caselle), i commenti, gli allegati e lo storico */
+  const DA_COPIA = ['testo', 'numero', 'valutazione', 'dropdown', 'link'];
+  async function daCopia(d, idBoard) {
+    const b = Z.sana(await D.zeno.carica(idBoard)), calc = D.zeno.calcola(b), ora = U.ora(), io = N.Shell.utente.id, id = {};
     const nuovo = (x) => (id[x] = id[x] || U.uid());
     const n = { gruppi: {}, colonne: {}, elementi: {}, celle: {}, commenti: {}, allegati: {} };
     Object.values(b.gruppi).filter((g) => !g.eliminato).forEach((g) => { n.gruppi[nuovo(g.id)] = { id: id[g.id], nome: g.nome, colore: g.colore, ordine: g.ordine, creato: ora, da: io }; });
@@ -31,22 +33,24 @@
     colonne.forEach((c) => { n.colonne[nuovo(c.id)] = Object.assign({}, c, { id: id[c.id], creato: ora, da: io }); });
     Object.values(b.elementi).filter((e) => calc.elementi[e.id] !== undefined).forEach((e) => {
       n.elementi[nuovo(e.id)] = Object.assign({ id: id[e.id], gruppo: id[e.gruppo], nome: e.nome, descrizione: e.descrizione || '', ordine: e.ordine, creato: ora, da: io }, e.padre ? { padre: nuovo(e.padre) } : {});
-      colonne.forEach((c) => { const v = (b.celle[e.id + '|' + c.id] || {}).v; if (DA_MODELLO.includes(c.tipo) && v != null && v !== '') n.celle[id[e.id] + '|' + id[c.id]] = { v, ver: 1, da: io, il: ora }; });
+      colonne.forEach((c) => { const v = (b.celle[e.id + '|' + c.id] || {}).v; if (DA_COPIA.includes(c.tipo) && v != null && v !== '') n.celle[id[e.id] + '|' + id[c.id]] = { v, ver: 1, da: io, il: ora }; });
     });
     await D.zeno.importa(d.id, n);
   }
-  /* "Nuova board": titolo e, se esistono già delle board, da quale partire */
-  async function sceltaNuovo() {
-    const docs = (await D.documenti.elenca('zeno')).filter((d) => !d.eliminato);
-    if (!docs.length) return { titolo: await UI.chiedi('Nuova board', '', 'Titolo') };
-    return new Promise((ok) => {
-      const w = UI.modale('<h2>Nuova board</h2><label class="campo"><span>Titolo</span><input name="titolo" autofocus></label>' +
-        '<div class="campo"><span>Parti da ' + N.Aiuto.i('modello') + '</span><select name="modello" aria-label="Parti da"><option value="">Board vuota</option>' + docs.map((d) => '<option value="' + esc(d.id) + '">Come "' + esc(d.titolo) + '"</option>').join('') + '</select></div>' +
-        '<div class="azioni"><button class="btn" data-x>Annulla</button><button class="btn pri" data-si>Crea</button></div>', { chiusa: () => ok(null), classe: 'stretta' });
-      const crea = () => { const m = w.el.querySelector('[name=modello]').value || null; ok({ titolo: w.el.querySelector('[name=titolo]').value.trim() || (m ? (docs.find((d) => d.id === m) || {}).titolo : ''), modello: m }); w.chiudi(); };
-      w.el.querySelector('[data-si]').onclick = crea;
-      w.el.querySelector('[name=titolo]').onkeydown = (e) => { if (e.key === 'Enter') crea(); };
-    });
+  /* board nuova da un modello del catalogo (js/modelli.js): le operazioni del modello diventano la board, scritta in un colpo
+     solo e con il log vuoto, come per la copia. Poi arrivano descrizione, viste salvate e, per la board di esempio, commenti
+     e modifiche che lasciano traccia nel log. Tutto è scritto a nome di chi crea */
+  async function daCatalogo(d, scelta) {
+    const io = N.Shell.utente.id, x = Z.modelli.componi(scelta.modello, { esempi: scelta.esempi !== false, utente: io });
+    await D.zeno.importa(d.id, Z.modelli.board(x.ops, io));
+    /* da qui la board esiste: ciò che non riesce si dice, senza ripiegare sulla board vuota */
+    try {
+      if (x.dopo.length) { const e = await D.zeno.applica(d.id, x.dopo); if ((e.rifiutate || []).length || (e.conflitti || []).length) throw new Error('alcune modifiche di esempio non sono state accettate'); }
+      if (x.descrizione) await D.documenti.descrivi(d.id, x.descrizione);
+      for (const v of x.viste) await D.zeno.salvaVista(Object.assign({ board: d.id }, v));
+    } catch (e) { console.warn(e); UI.toast('Board creata, ma non del tutto: ' + ((e && e.message) || 'descrizione o viste salvate non sono arrivate'), 'bad'); return; }
+    const esempio = scelta.modello === Z.modelli.ESEMPIO.id;
+    UI.toast(esempio ? 'Esempio "' + x.modello.nome + '" creato: è una board tua, da modificare o eliminare quando vuoi' : 'Board creata dal modello "' + x.modello.nome + '"' + (scelta.esempi !== false ? ', con righe di esempio' : ''));
   }
 
   /* "Le mie attività" (punto 177): gli elementi di cui sono owner su tutte le board, divisi per scadenza.
@@ -181,11 +185,16 @@
       { ruolo: 'lettore', utente: 'p-marco', icona: 'eye', desc: 'Guarda, commenta ed esporta, senza modificare' }
     ],
     semina,
-    sceltaNuovo,
+    sceltaNuovo: Z.partenze.sceltaNuovo, introHome: Z.partenze.introHome, decoraHome: Z.partenze.decoraHome,
+    /* scelta: { titolo } per la board vuota, { modello, esempi } per un modello del catalogo, { copia } per una tua board */
     creaContenuto: async (d, scelta) => {
-      if (scelta && scelta.modello) {
-        try { await daModello(d, scelta.modello); UI.toast('Board creata dal modello: stato, owner e date ripartono da zero'); return; }
-        catch (e) { UI.toast('Non riesco a leggere il modello: creo una board vuota', 'bad'); }
+      scelta = scelta || {};
+      if (scelta.copia) {
+        try { await daCopia(d, scelta.copia); UI.toast('Board creata da una tua board: stato, owner e date ripartono da zero'); return; }
+        catch (e) { console.warn(e); UI.toast('Non riesco a leggere la board di partenza: creo una board vuota', 'bad'); }
+      } else if (scelta.modello) {
+        try { await daCatalogo(d, scelta); return; }
+        catch (e) { console.warn(e); UI.toast('Non riesco a preparare il modello: creo una board vuota', 'bad'); }
       }
       await D.zeno.applica(d.id, scheletro((e1, cp) => [{ t: 'cella', el: e1, col: cp, v: [N.Shell.utente.id] }]));
     },

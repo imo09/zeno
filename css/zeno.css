@@ -335,3 +335,44 @@ body:has(.zmassa.on) #toasts { bottom: 86px; }
   .gindice { flex-wrap: nowrap !important; overflow-x: auto; scrollbar-width: none; } .gindice button { flex: 0 0 auto; }
 }
 @media (max-width: 340px) { .ztool > .ibtn { display: none; } }
+
+/* zeno 0.7: punti di partenza. Miniature dei modelli, striscia nella pagina iniziale, finestra "Nuova board", benvenuto */
+/* la miniatura: gruppi ed etichette hanno i colori veri, il resto segue il tema */
+.mo-pv { display: block; aspect-ratio: 5 / 3; background: var(--sup); border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
+.mo-svg { display: block; width: 100%; height: 100%; }
+.mo-n { fill: var(--muted); opacity: .6; } .mo-v { fill: var(--muted); opacity: .32; } .mo-g { fill: var(--line2); } .mo-r, .mo-k { fill: var(--sup2); }
+.mo-c { fill: var(--sup); stroke: var(--line); } .mo-og { fill: var(--accb); } .mo-l { stroke: var(--line2); fill: none; } .mo-oggi { stroke: var(--acc); stroke-width: 1.5; fill: none; }
+.mo-p { fill: var(--acc); } .mo-o { fill: none; stroke: var(--bordo); } .mo-st { fill: var(--stella); } .mo-ok { fill: var(--verde); } .mo-lk { fill: var(--acct); opacity: .6; } .mo-fatta { opacity: .5; }
+/* scheda di una partenza: miniatura, nome e, dove serve, una riga di descrizione */
+.mo-sch { display: flex; flex-direction: column; gap: 4px; min-width: 0; text-align: left; border: 1px solid transparent; background: none; border-radius: 12px; padding: 6px; cursor: pointer; }
+.mo-sch:hover { background: var(--hover); } .mo-sch[aria-pressed=true] { border-color: var(--acct); background: var(--accb); } .mo-sch:disabled { cursor: progress; opacity: .6; }
+.mo-sch b { font-weight: 600; font-size: 14px; line-height: 1.25; overflow-wrap: anywhere; } .mo-sch small { font-size: 12.5px; line-height: 1.35; }
+/* striscia "Parti da un modello": scorre di lato dentro il suo riquadro, mai la pagina */
+#intro-home { min-width: 0; }
+.mo-home { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.mo-home-t { display: flex; justify-content: space-between; align-items: center; gap: 10px; } .mo-home-t .sez { margin: 0; }
+.mo-home-l { display: flex; gap: 6px; overflow-x: auto; padding: 2px 2px 6px; scroll-snap-type: x proximity; }
+.mo-picc { flex: 0 0 160px; scroll-snap-align: start; }
+/* finestra "Nuova board" */
+.mo-fin .ey { margin: 4px 0 6px; }
+.mo-gr { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.mo-tua { flex-direction: row; align-items: center; gap: 10px; padding: 8px; border-color: var(--line); min-height: 56px; }
+.mo-tt { display: flex; flex-direction: column; min-width: 0; } .mo-tt b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mo-gr + .btn.link { margin-top: 4px; }
+.mo-det { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: var(--sup2); font-size: 14px; min-height: 84px; }
+.mo-det > b { margin-right: 6px; } .mo-det small { display: block; margin-top: 3px; font-size: 13px; } .mo-det small b { font-weight: 600; }
+/* i comandi restano a vista anche quando la finestra è più alta dello schermo (il margine negativo copre lo spazio sotto la finestra) */
+.mo-az { position: sticky; bottom: -14px; align-items: center; margin-top: 12px; padding: 10px 0 18px; margin-bottom: -14px; background: var(--sup); border-top: 1px solid var(--line2); border-radius: 0 0 14px 14px; } .mo-az .sw { margin: 0; }
+/* benvenuto: compare nella pagina iniziale finché non c'è nessuna board */
+.benv { display: flex; flex-direction: column; gap: 16px; padding: 22px; background: var(--sup); border: 1px solid var(--line); border-radius: 16px; max-width: 100%; }
+.benv-testa h2 { font-size: 22px; margin: 0 0 4px; } .benv-testa p { margin: 0; max-width: 680px; }
+.benv-gr { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.benv-gr .mo-sch { border-color: var(--line2); padding: 8px; gap: 2px; } .benv-gr .mo-sch:hover { border-color: var(--acct); } .benv-gr .mo-sch b { font-size: 15px; margin-top: 6px; }
+.benv-piede { display: flex; gap: 12px; align-items: stretch; flex-wrap: wrap; } .benv-piede > .btn { align-self: center; }
+.benv-es { flex: 1 1 380px; display: flex; gap: 10px 14px; align-items: center; background: var(--accb); border-radius: 12px; padding: 10px 12px 10px 16px; } .benv-es p { margin: 0; flex: 1; font-size: 14px; }
+@media (max-width: 860px) { .mo-gr { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 720px) {
+  .mo-gr { grid-template-columns: repeat(3, minmax(0, 1fr)); } .mo-picc { flex-basis: 140px; }
+  .benv { padding: 16px 12px; } .benv-gr { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } .benv-piede > .btn { align-self: stretch; flex: 1 1 100%; } .benv-es { flex-direction: column; align-items: stretch; padding: 12px; }
+}
+@media (max-width: 480px) { .mo-gr { grid-template-columns: repeat(2, minmax(0, 1fr)); } .mo-az .sp { display: none; } .mo-az .sw { flex: 1 1 100%; } .mo-az .btn { flex: 1 1 0; } }
