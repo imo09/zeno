@@ -697,7 +697,7 @@
   const apertiEntrambi = (g) => !g.sospeso && g.lavagna.ruolo && g.board.ruolo && !g.lavagna.eliminato && !g.board.eliminato;
   D.legami = {
     async crea(tipo, lavagna, board, coppie) {
-      const T = U.ha(TIPI_LEGAME, tipo) ? TIPI_LEGAME[tipo] : null, docs = await tab('documenti'); if (!T) throw errore('legame', 'Tipo di collegamento non valido');
+      await devoEssere(); const T = U.ha(TIPI_LEGAME, tipo) ? TIPI_LEGAME[tipo] : null, docs = await tab('documenti'); if (!T) throw errore('legame', 'Tipo di collegamento non valido');
       const cerca = async (id, app, minimo) => { const d = docs[id]; if (!d) throw errore('assente', 'Documento non trovato'); const x = await serve(id, minimo); if (d.eliminato) throw errore('cestino', 'Il documento è nel cestino'); if (d.app !== app) throw errore('app', app === 'iris' ? 'Serve una lavagna di iris' : 'Serve una board di zeno'); return x; };
       const { u } = await cerca(lavagna, 'iris', T[2]); await cerca(board, 'zeno', T[3]);
       const lista = (coppie && coppie.length ? coppie : [{}]).map((x) => ({ oggetto: x.oggetto || '', elemento: x.elemento || '' })), bene = (v, k) => k === 2 || !!v === !!k;
