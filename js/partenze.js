@@ -25,6 +25,14 @@
     try { await N.Shell.nuovo(scelta); } finally { occupato = false; if (bottone) bottone.disabled = false; }
   }
   const partenza = (id) => ({ titolo: Z.modelli.trova(id).nome, modello: id, esempi: conEsempi() });
+  /* l'esempio completo nasce solo su richiesta: dal benvenuto o dalla voce in fondo alla finestra "Nuova board". Mentre nasce
+     il pulsante lo dice; restituisce se la board è stata creata e aperta */
+  async function apriEsempio(b) {
+    if (occupato) return false;
+    const testo = b.innerHTML, prima = location.hash; b.textContent = 'Creo l\'esempio...';
+    try { await crea({ titolo: Z.modelli.ESEMPIO.nome, modello: Z.modelli.ESEMPIO.id, esempi: true }, b); } finally { b.innerHTML = testo; }
+    return location.hash !== prima;
+  }
 
   /* ---------- finestra "Nuova board": titolo, da cosa partire, righe di esempio ---------- */
   async function sceltaNuovo() {
@@ -38,6 +46,7 @@
         '<p class="ey" id="mo-da">Parti da</p><div class="mo-gr" role="group" aria-labelledby="mo-da">' + scheda('data-p="vuota" aria-pressed="true"' + (dito ? ' autofocus' : ''), miniVuota(), 'Vuota') + cat.map((m) => scheda('data-p="' + m.id + '" aria-pressed="false"', Z.modelli.miniatura(m.id), m.nome)).join('') + '</div>' +
         (docs.length ? '<h3 class="h3" id="mo-tue">Le tue board ' + I('copia') + '</h3><div class="mo-gr mo-tue" role="group" aria-labelledby="mo-tue">' + docs.map(tua).join('') + '</div>' + (docs.length > PRIME ? '<button type="button" class="btn sm link" data-tutte>Mostra tutte (' + docs.length + ')</button>' : '') : '') +
         '<div class="mo-det" role="status"></div>' +
+        '<p class="mo-es muted"><span>Preferisci prima guardare?</span><button type="button" class="btn link" data-esempio title="Crea &quot;' + esc(Z.modelli.ESEMPIO.nome) + '&quot;, una board già compilata e tutta tua">Apri un esempio completo</button></p>' +
         '<div class="azioni mo-az"><label class="sw"><input type="checkbox" name="esempi"' + (conEsempi() ? ' checked' : '') + '><span>Con righe di esempio</span></label><span class="sp"></span><button type="button" class="btn" data-x>Annulla</button><button type="button" class="btn pri" data-si>Crea board</button></div>',
         { chiusa: () => ok(null), classe: 'larga mo-fin' });
       const el = w.el, tit = el.querySelector('[name=titolo]'), es = el.querySelector('[name=esempi]'), det = el.querySelector('.mo-det');
@@ -60,13 +69,17 @@
       };
       const tocca = (e) => { const b = e.target.closest('.mo-sch'); if (b) { sel = b.dataset.b ? { b: b.dataset.b } : { p: b.dataset.p }; disegna(); } return b; };
       el.addEventListener('click', (e) => {
+        /* mentre l'esempio nasce la finestra resta aperta e ferma: si chiude da sola quando la board è a schermo */
+        const es0 = e.target.closest('[data-esempio]');
+        if (occupato) return;
+        if (es0) return apriEsempio(es0).then((fatto) => { if (fatto) { ok(null); w.chiudi(true); } });
         if (tocca(e)) return;
         if (e.target.closest('[data-tutte]')) { U.$$('.mo-tua[hidden]', el).forEach((b) => { b.hidden = false; }); e.target.closest('[data-tutte]').remove(); }
         else if (e.target.closest('[data-si]')) conferma();
       });
-      el.addEventListener('dblclick', (e) => { if (tocca(e)) conferma(); });
+      el.addEventListener('dblclick', (e) => { if (!occupato && tocca(e)) conferma(); });
       /* senza preventDefault lo stesso Invio, a finestra chiusa, premerebbe il pulsante che riprende il fuoco e la riaprirebbe */
-      tit.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); conferma(); } };
+      tit.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); if (!occupato) conferma(); } };
       disegna();
     });
   }
@@ -77,11 +90,7 @@
     if (m) return crea(partenza(m.dataset.mod), m);
     if (e.target.closest('[data-tutti]')) return N.Shell.nuovo();
     if (e.target.closest('[data-vuota]')) return crea({ titolo: 'Senza titolo' }, b);
-    /* l'esempio completo nasce solo da qui, su richiesta; mentre nasce il pulsante lo dice */
-    if (e.target.closest('[data-esempio]') && !occupato) {
-      const testo = b.innerHTML; b.textContent = 'Creo l\'esempio...';
-      return crea({ titolo: Z.modelli.ESEMPIO.nome, modello: Z.modelli.ESEMPIO.id, esempi: true }, b).finally(() => { b.innerHTML = testo; });
-    }
+    if (e.target.closest('[data-esempio]')) return apriEsempio(b);
   }
   function introHome(el) {
     if (!el) return;

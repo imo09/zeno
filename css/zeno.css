@@ -361,6 +361,8 @@ body:has(.zmassa.on) #toasts { bottom: 86px; }
 .mo-gr + .btn.link { margin-top: 4px; }
 .mo-det { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: var(--sup2); font-size: 14px; min-height: 84px; }
 .mo-det > b { margin-right: 6px; } .mo-det small { display: block; margin-top: 3px; font-size: 13px; } .mo-det small b { font-weight: 600; }
+/* voce discreta in fondo: l'esempio completo si ritrova anche quando la pagina iniziale non è più vuota */
+.mo-es { display: flex; flex-wrap: wrap; align-items: center; gap: 0 4px; margin: 10px 0 0; font-size: 14px; } .mo-es .btn { padding: 0 6px; font-size: 14px; }
 /* i comandi restano a vista anche quando la finestra è più alta dello schermo (il margine negativo copre lo spazio sotto la finestra) */
 .mo-az { position: sticky; bottom: -14px; align-items: center; margin-top: 12px; padding: 10px 0 18px; margin-bottom: -14px; background: var(--sup); border-top: 1px solid var(--line2); border-radius: 0 0 14px 14px; } .mo-az .sw { margin: 0; }
 /* benvenuto: compare nella pagina iniziale finché non c'è nessuna board */
