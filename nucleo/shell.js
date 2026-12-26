@@ -803,7 +803,14 @@
           sez('registro', 'Attività di gestione', '<div id="creg" class="creg"><p class="muted small">Un momento...</p></div>') + '</div>' : ''), { classe: 'media' });
       let mem = [];
       const quando = (iso) => (iso ? U.dataOra(iso) : ''), riass = (id, t) => { const e = w.el.querySelector('[data-r="' + id + '"]'); if (e) e.textContent = t; };
-      const rigaLink = (l, rotta) => { const scad = l.scadenza && new Date(l.scadenza) < new Date(); return '<div class="lrow' + (scad ? ' off' : '') + '"><input readonly aria-label="' + (l.tipo === 'lettura' ? 'Link di lettura' : 'Link con ruolo') + '" value="' + esc(base + '#/' + rotta + '/' + l.codice) + '">' + (l.tipo === 'lettura' ? '' : '<span class="chip">' + UI.ruolo(l.ruolo) + '</span>') + '<small class="muted">' + (l.scadenza ? (scad ? 'scaduto' : 'fino al ' + U.data(l.scadenza)) : 'senza scadenza') + '</small><button class="ib0" data-copia aria-label="Copia">' + ico('copy') + '</button><button class="ib0" data-rev="' + esc(l.codice) + '" aria-label="Revoca">' + ico('trash') + '</button></div>'; };
+      /* un link di cui non si conosce il codice (il master che non è nel documento) si vede e si può revocare, ma non si copia */
+      const rigaLink = (l, rotta) => {
+        const scad = l.scadenza && new Date(l.scadenza) < new Date(), nome = l.tipo === 'lettura' ? 'Link di lettura' : 'Link con ruolo', chiaro = typeof l.codice === 'string' && !!l.codice, chi = l.da && l.da.nome ? ' da ' + l.da.nome : '';
+        return '<div class="lrow' + (scad ? ' off' : '') + (chiaro ? '' : ' cieco') + '">' + (chiaro ? '<input readonly aria-label="' + nome + '" value="' + esc(base + '#/' + rotta + '/' + l.codice) + '">' : '<span class="ltx"><b>' + nome + '</b><small class="muted">' + esc('creato' + (l.creato ? ' il ' + U.data(l.creato) : '') + chi) + '</small></span>') +
+          (l.tipo === 'lettura' ? '' : '<span class="chip">' + UI.ruolo(l.ruolo) + '</span>') + '<small class="muted">' + (l.scadenza ? (scad ? 'scaduto' : 'fino al ' + U.data(l.scadenza)) : 'senza scadenza') + '</small>' +
+          (chiaro ? '<button class="ib0" data-copia aria-label="Copia link" title="Copia link">' + ico('copy') + '</button><button class="ib0" data-rev="' + esc(l.codice) + '" aria-label="Revoca" title="Revoca">' + ico('trash') + '</button>' : l.id ? '<button class="ib0" data-rev-id="' + esc(l.id) + '" aria-label="Revoca" title="Revoca">' + ico('trash') + '</button>' : '') + '</div>';
+      };
+      const elencoLink = (lista, rotta) => (lista.some((l) => !l.codice) ? '<p class="muted small lnota">Per vedere i link aggiungiti al documento: finché non sei tra i collaboratori ne vedi tipo, ruolo, scadenza e creazione, e puoi revocarli.</p>' : '') + lista.map((l) => rigaLink(l, rotta)).join('');
       const ridisegna = async () => {
         mem = await D.condivisione.membri(d.id); const persone = mem.filter((m) => !m.inAttesa), attesa = mem.filter((m) => m.inAttesa), ora = Date.now();
         U.$('#cmem', w.el).innerHTML = persone.map((m, i) => {
@@ -819,9 +826,9 @@
         }).join('') + '</div>' : '';
         if (invita) { const gia = mem.map((m) => m.email).filter(Boolean); let rub = []; try { rub = await D.rubrica.elenca(); } catch (e) { rub = []; } U.$('#crub', w.el).innerHTML = rub.filter((c) => !gia.includes(c.email)).map((c) => '<option value="' + esc(c.email) + '">' + esc(c.nome) + '</option>').join(''); }
         if (!admin) return;
-        const ls = await D.condivisione.links(d.id), lettura = ls.filter((l) => l.tipo === 'lettura'), conRuolo = ls.filter((l) => l.tipo !== 'lettura'), sw = w.el.querySelector('[name=lettura]');
+        const ls = [].concat(await D.condivisione.links(d.id) || []).filter((l) => l && typeof l === 'object'), lettura = ls.filter((l) => l.tipo === 'lettura'), conRuolo = ls.filter((l) => l.tipo !== 'lettura'), sw = w.el.querySelector('[name=lettura]');
         sw.checked = d.lettura !== false; w.el.querySelector('#clett button').disabled = !sw.checked; riass('lettura', sw.checked ? (lettura.length ? (lettura.length === 1 ? '1 link' : lettura.length + ' link') : 'accesa') : 'spenta');
-        U.$('#clinkl', w.el).innerHTML = lettura.map((l) => rigaLink(l, 'leggi')).join(''); U.$('#clinks', w.el).innerHTML = conRuolo.map((l) => rigaLink(l, 'link')).join(''); riass('link', conRuolo.length ? String(conRuolo.length) : '');
+        U.$('#clinkl', w.el).innerHTML = elencoLink(lettura, 'leggi'); U.$('#clinks', w.el).innerHTML = elencoLink(conRuolo, 'link'); riass('link', conRuolo.length ? String(conRuolo.length) : '');
         const ce = w.el.querySelector('#ccedi'); if (ce) { const a = persone.filter((m) => !m.titolare && (m.ruolo === 'admin' || m.ruolo === 'editor')); ce.utente.innerHTML = a.length ? a.map((m) => '<option value="' + esc(m.utente) + '">' + esc(m.nome) + ' - ' + UI.ruolo(m.ruolo) + '</option>').join('') : '<option value="">Nessun Admin o Editor a cui cederlo</option>'; ce.utente.disabled = ce.querySelector('button').disabled = !a.length; }
         if (w.el.querySelector('[data-s=registro]').open) registro();
       };
@@ -852,19 +859,20 @@
       }
       w.el.addEventListener('change', (e) => { const x = e.target.closest('[data-ruolo]'); if (x) fai(async () => { await D.condivisione.cambiaRuolo(d.id, x.dataset.ruolo, x.value); UI.toast('Ruolo aggiornato'); }); });
       w.el.addEventListener('click', async (e) => {
-        const r = e.target.closest('[data-rim]'), v = e.target.closest('[data-rev]'), cp = e.target.closest('[data-copia]'), ri = e.target.closest('[data-rinvia]');
+        const r = e.target.closest('[data-rim]'), v = e.target.closest('[data-rev]'), vi = e.target.closest('[data-rev-id]'), cp = e.target.closest('[data-copia]'), ri = e.target.closest('[data-rinvia]');
         /* togliere una persona o ritirare un invito non chiede conferma: si annulla dall'avviso, che invita di nuovo con lo stesso ruolo */
         if (r) { const m = mem[+r.dataset.rim]; fai(async () => { await D.condivisione.rimuovi(d.id, m.utente || '', m.invito || null); UI.toast((m.inAttesa ? 'Invito ritirato: ' : 'Tolto dal documento: ') + m.nome, '', m.email ? { testo: 'Annulla', fai: () => fai(() => D.condivisione.invita(d.id, m.email, m.ruolo)) } : null); }); }
         if (ri) { const m = mem[+ri.dataset.rinvia]; fai(async () => { const x = await D.condivisione.rinvia(d.id, m.invito); invitato({ diretto: false, inviata: !!(x && x.inviata), invitoProva: x && x.invitoProva }, m.email); }); }
         if (v) fai(async () => { await D.condivisione.revocaLink(v.dataset.rev); UI.toast('Link revocato'); });
+        if (vi) fai(async () => { await D.condivisione.revocaLink(vi.dataset.revId, d.id); UI.toast('Link revocato'); });
         if (cp) { const i = cp.parentNode.querySelector('input'); i.select(); try { await navigator.clipboard.writeText(i.value); UI.toast('Link copiato'); } catch (er) { document.execCommand('copy'); UI.toast('Link copiato'); } }
       });
     },
 
-    /* gestione della piattaforma, per il master: schede, così accanto ai documenti possono arrivarne altre. Ogni scheda ha { id, nome, disegna(el) } */
+    /* gestione della piattaforma, per il master: schede, così accanto ai documenti e al registro possono arrivarne altre. Ogni scheda ha { id, nome, disegna(el) } */
     schedeGestione: [],
     async gestione(el) {
-      const schede = [{ id: 'documenti', nome: 'Documenti', disegna: (x) => Shell.gestioneDocumenti(x) }].concat(Shell.schedeGestione), scelta = schede.find((x) => x.id === Shell.schedaGestione) || schede[0];
+      const schede = [{ id: 'documenti', nome: 'Documenti', disegna: (x) => Shell.gestioneDocumenti(x) }, { id: 'registro', nome: 'Registro del master', disegna: (x) => Shell.gestioneRegistro(x) }].concat(Shell.schedeGestione), scelta = schede.find((x) => x.id === Shell.schedaGestione) || schede[0];
       el.innerHTML = '<div class="home gest"><div class="hhead"><div><p class="ey">Solo per chi gestisce la piattaforma</p><h1>Gestione piattaforma ' + Shell.i('gestione') + '</h1></div></div>' +
         (schede.length > 1 ? '<div class="gschede">' + UI.segmenti('scheda', schede.map((x) => [x.id, x.nome]), scelta.id, 'Sezione') + '</div>' : '') + '<div id="gcorpo"></div></div>';
       el.querySelector('.gest').addEventListener('scelta', (e) => { if (e.detail.nome === 'scheda') { Shell.schedaGestione = e.detail.valore; Shell.gestione(el); } });
@@ -893,6 +901,15 @@
         ].filter((v) => v !== null));
       };
       return elenco();
+    },
+    /* registro del master: le ultime azioni fatte in veste di master su tutta la piattaforma, anche su documenti che non esistono più */
+    async gestioneRegistro(el) {
+      el.innerHTML = '<p class="muted small">Le ultime 200 azioni fatte in veste di master, su tutti i documenti, dalla più recente. Le stesse righe stanno nel registro di ogni documento, dove le vedono i suoi Admin.</p><div id="gregm" class="glist"><p class="muted small">Un momento...</p></div>';
+      let r; try { r = await D.master.registro(null); } catch (er) { U.$('#gregm', el).innerHTML = '<p class="vuoto muted">' + esc(er.message || 'Il registro non è disponibile') + '</p>'; return; }
+      r = (Array.isArray(r) ? r : []).filter((x) => x && typeof x === 'object');
+      U.$('#gregm', el).innerHTML = r.length ? r.map((x, i) => '<div class="dcard grow"><span class="dtx"><b>' + esc(x.dettaglio || x.azione || '') + '</b><small class="muted">' + esc([U.dataOra(x.quando), (x.chi || {}).nome || 'Qualcuno', x.titolo ? 'documento "' + x.titolo + '"' : 'documento senza titolo'].join(' - ')) + '</small></span>' +
+        (x.documento ? '<button class="ib0" data-gr="' + i + '" aria-label="Registro di ' + esc(x.titolo || 'questo documento') + '" title="Registro del documento">' + ico('list') + '</button>' : '') + '</div>').join('') : '<p class="vuoto muted">Ancora nessuna azione fatta in veste di master.</p>';
+      el.onclick = (e) => { const b = e.target.closest('[data-gr]'), x = b && r[+b.dataset.gr]; if (x) Shell.registroMaster({ id: String(x.documento), titolo: x.titolo || 'Documento' }); };
     },
     async registroMaster(d) {
       const w = UI.modale('<h2>Registro di "' + esc(d.titolo) + '"</h2><div class="creg" id="greg"><p class="muted small">Un momento...</p></div>', { classe: 'media' }), el = U.$('#greg', w.el);

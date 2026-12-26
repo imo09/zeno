@@ -126,7 +126,7 @@
     ws.onclose = (e) => {
       if (c.ws !== ws) return;
       const era = c.aperto; c.aperto = false; c.ws = null; clearInterval(c.batt);
-      if (era) dico({ t: 'chiuso' });
+      if (era) dico({ t: 'chiuso', codice: e.code }); /* il codice di chiusura dice il perché: 4403 accesso revocato, 4429 troppi ospiti, 4401 sessione finita */
       if (c.fermo) return;
       /* accesso revocato: lo dice a chi ascolta e riprova di rado */
       if (e.code === 4403) { c.tent = ATTESE.length; emetti({ t: 'dati', cosa: lettura ? 'lettura' : 'membri', doc: c.doc }); }
@@ -263,10 +263,11 @@
     async salva(dati) { const p = await rpc('profilo.salva', dati); if (p && p.haPassword === undefined && io) p.haPassword = io.haPassword; ricorda(p); return p; },
     /* elimina il conto con tutti i propri documenti: chiede di riscrivere l'email, non si annulla */
     async elimina(conferma) { await rpc('profilo.elimina', conferma); await pulisci(); },
-    async leggi(ids) { if (!token) return {}; try { return await rpc('profilo.leggi', ids); } catch (e) { if (e.codice === 'rete' || e.codice === 'accesso') return {}; throw e; } }
+    /* chi legge con un link li chiede con il suo codice: il server gli dà nomi e immagini dei collaboratori, mai le email */
+    async leggi(ids) { if (!token && !lettura) return {}; try { return await rpc('profilo.leggi', ids); } catch (e) { if (e.codice === 'rete' || e.codice === 'accesso') return {}; throw e; } }
   };
 
-  /* file: una volta scaricato resta in copia sul dispositivo (un file non cambia mai, a parità di identificativo) */
+  /* file: una volta scaricato resta in copia sul dispositivo (un file non cambia mai, a parità di identificativo); per l'ospite no */
   const inVolo = {}, kf = (id) => 'nvf:' + (io ? io.id : '') + ':' + id; /* la copia di un file vale solo per chi lo ha scaricato */
   D.file = {
     LIMITE: 5 * 1024 * 1024,
@@ -276,6 +277,8 @@
     },
     url(id) {
       if (!inVolo[id]) inVolo[id] = (async () => {
+        /* chi legge con un link non tiene nulla sul dispositivo: il file si chiede ogni volta al server, che decide se il link vale ancora */
+        if (lettura) return rpc('file.url', id);
         const c = await KV.get(kf(id)).catch(() => null); if (c) return c;
         const d = await rpc('file.url', id); if (d) KV.set(kf(id), d).catch(() => { /* */ }); return d;
       })().finally(() => { delete inVolo[id]; });
