@@ -128,7 +128,7 @@
     const oggi = U.oggi(), gg = (n) => U.piuGiorni(oggi, n), per = (a, b) => ({ da: gg(a), a: gg(b) });
 
     entraCome('p-simo');
-    const t = await D.documenti.crea('zeno', 'Trasloco', 'z-trasloco');
+    const t = await D.documenti.crea('zeno', 'Trasloco', '', 'z-trasloco');
     await D.documenti.descrivi(t.id, 'Tutto quello che serve per il trasloco di dicembre, diviso per fasi.');
     await D.zeno.applica(t.id, [
       g('g-prima', 2, 'Prima del trasloco'), g('g-sett', 1, 'Settimana del trasloco'), g('g-dopo', 4, 'Dopo'),
@@ -158,7 +158,7 @@
     await membro(t.id, 'p-giulia', 'editor'); await membro(t.id, 'p-marco', 'lettore');
     entraCome('p-giulia');
     await D.zeno.applica(t.id, [{ t: 'crea', tab: 'commenti', dati: { id: 'k2', elemento: 'e6', autore: 'p-giulia', testo: 'Aspetto la conferma della data di consegna delle chiavi.' } }, { t: 'cella', el: 'e2', col: 'c-costo', v: 35 }]);
-    const b = await D.documenti.crea('zeno', 'Idee per il blog', 'z-blog');
+    const b = await D.documenti.crea('zeno', 'Idee per il blog', '', 'z-blog');
     await D.documenti.descrivi(b.id, 'Articoli in preparazione e già pubblicati.');
     await D.zeno.applica(b.id, [
       g('b-bozze', 1, 'Bozze'), g('b-pub', 2, 'Pubblicati'),

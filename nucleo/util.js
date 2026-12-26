@@ -11,6 +11,7 @@
   U.ora = () => new Date().toISOString();
   U.debounce = (f, ms) => { let t; return function () { const a = arguments; clearTimeout(t); t = setTimeout(() => f.apply(this, a), ms); }; };
   U.clone = (o) => JSON.parse(JSON.stringify(o));
+  U.ha = (o, k) => Object.prototype.hasOwnProperty.call(o || {}, k);
   U.ordina = (list, key) => list.slice().sort((a, b) => (a[key || 'ordine'] || 0) - (b[key || 'ordine'] || 0));
 
   /* date: memorizzate come aaaa-mm-gg, mostrate come gg/mm/aaaa */

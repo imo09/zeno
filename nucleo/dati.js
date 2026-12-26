@@ -348,10 +348,13 @@
       if (ospite) { const d = await docDaCodice(ospite); if (d.id !== id) throw errore('accesso', 'Accesso richiesto'); return scheda(d, 'ospite', null); }
       const u = await devoEssere(); const d = (await tab('documenti'))[id]; if (!d) throw errore('assente', 'Documento non trovato'); const r = await ruoloSu(id, u.id); if (!r) throw errore('permesso', 'Non hai accesso a questo documento'); return scheda(d, r, u.id);
     },
-    async crea(app, titolo, id) {
+    /* avvio: il template o il modello con cui il documento parte (lo applica la sua app alla prima apertura). id serve ai soli documenti di esempio */
+    async crea(app, titolo, avvio, id) {
       const u = await devoEssere(); const d = { id: id || U.uid(), app, titolo: String(titolo || '').trim() || 'Senza titolo', proprietario: u.id, creato: U.ora(), modificato: U.ora(), eliminato: null, lettura: true };
-      await mutaTab('documenti', (t) => { t[d.id] = d; }); avvisa('documenti'); return scheda(d, 'admin', u.id);
+      await mutaTab('documenti', (t) => { t[d.id] = d; }); if (/^[A-Za-z0-9_-]{1,40}(\/[A-Za-z0-9_-]{1,40})?$/.test(avvio || '')) await mutaTab('avvii', (t) => { t[d.id] = avvio; });
+      avvisa('documenti'); return scheda(d, 'admin', u.id);
     },
+    async avvio(id) { await serve(id, 'editor'); let v = null; await mutaTab('avvii', (t) => { if (U.ha(t, id)) { v = t[id]; delete t[id]; } }); return v; },
     async rinomina(id, titolo) { await serve(id, 'editor'); await mutaTab('documenti', (t) => { t[id].titolo = String(titolo || '').trim() || t[id].titolo; t[id].modificato = U.ora(); }); avvisa('documenti', { doc: id }); },
     async descrivi(id, testo) { await serve(id, 'editor'); await mutaTab('documenti', (t) => { t[id].descrizione = String(testo || '').trim(); t[id].modificato = U.ora(); }); avvisa('documenti', { doc: id }); },
     async tocca(id) { await mutaTab('documenti', (t) => { if (t[id]) t[id].modificato = U.ora(); }); },
@@ -368,6 +371,8 @@
       /* eliminato in veste di master: il registro non sparisce con il documento e ne ricorda titolo e titolare */
       if (g.master && !g.titolare) await annota(id, g, 'elimina', 'Documento "' + g.d.titolo + '" eliminato per sempre (titolare: ' + nomeDi((await tab('profili'))[g.d.proprietario]) + ')', g.d.titolo);
       else await mutaTab('registro', (t) => { delete t[id]; });
+      await mutaTab('avvii', (t) => { delete t[id]; }); await mutaTab('nomi_gruppi', (t) => { Object.keys(t).forEach((k) => { if (t[k].documento === id) delete t[k]; }); });
+      for (const nome of ['legami', 'richieste', 'avvisi_ignorati']) await mutaTab(nome, (t) => { Object.keys(t).forEach((k) => { if (t[k].documento === id || t[k].lavagna === id || t[k].board === id) delete t[k]; }); });
       for (const k of await KV.chiavi('file:')) { const f = await KV.get(k); if (f && f.meta && f.meta.documento === id) await KV.del(k); }
       for (const k of ['z:', 'iv:', 'ic:']) await KV.del(k + id);
       try { indexedDB.deleteDatabase('iris-lavagna:' + id); } catch (e) { /* */ }
@@ -575,6 +580,7 @@
   /* zeno: board come insieme di tabelle; le celle hanno un numero di versione per i conflitti (punto 144) */
   const TAB_Z = ['gruppi', 'colonne', 'elementi', 'commenti', 'allegati'];
   const vuotaZ = () => ({ gruppi: {}, colonne: {}, elementi: {}, celle: {}, commenti: {}, allegati: {}, storico: [] });
+  const leggiZ = async (id) => Object.assign(vuotaZ(), await KV.get('z:' + id));
   D.zeno = {
     /* chi legge con un link non riceve commenti né storico */
     async carica(id) { const { r } = await serve(id, 'ospite'); const b = Object.assign(vuotaZ(), await KV.get('z:' + id)); return r === 'ospite' ? Object.assign(b, { commenti: {}, storico: [] }) : b; },
@@ -613,6 +619,7 @@
         return b;
       });
       if (ops.length > esito.rifiutate.length) { await D.documenti.tocca(id); avvisa('zeno', { doc: id }); }
+      if (ops.some((o) => o.t === 'agg' && (o.tab === 'elementi' || o.tab === 'gruppi') && o.dati && U.ha(o.dati, 'eliminato'))) await aggiornaSospesi(id);
       return esito;
     },
     async mie() {
@@ -652,10 +659,118 @@
       return { colonnaStato: st ? st.id : null, fatte: Array.from(fatte), board: somma(top), gruppi, elementi: el };
     },
     async avanzamento(id) { await serve(id, 'ospite'); const c = D.zeno.calcola(Object.assign(vuotaZ(), await KV.get('z:' + id))); return { board: c.board, gruppi: c.gruppi, elementi: c.elementi }; },
+    /* la board e alcuni suoi elementi in breve, per chi li mostra da fuori: stato, owner, scadenza (la prima data che ha un valore, o la fine del
+       periodo), avanzamento e sotto-elementi. Un elemento che non c'è più vale null. Stessa funzione sul server */
+    async schede(id, elementi, oggi) {
+      const { r } = await serve(id, 'lettore'), d = (await tab('documenti'))[id]; if (d.app !== 'zeno') throw errore('app', 'Serve una board di zeno');
+      oggi = /^\d{4}-\d{2}-\d{2}$/.test(oggi || '') ? oggi : U.oggi();
+      const b = await leggiZ(id), calc = D.zeno.calcola(b), col = (t) => U.ordina(Object.values(b.colonne).filter((c) => !c.eliminato && t.includes(c.tipo))), st = calc.colonnaStato ? b.colonne[calc.colonnaStato] : null;
+      const pers = col(['persona']), date = col(['data', 'timeline']), cella = (e, c) => (b.celle[e + '|' + c.id] || {}).v, giorno = (v) => { const x = v && typeof v === 'object' ? v.a || v.da : v; return typeof x === 'string' && /^\d{4}-\d{2}-\d{2}/.test(x) ? x.slice(0, 10) : null; };
+      const tardi = (e) => calc.elementi[e] !== 100 && date.some((c) => { const g = giorno(cella(e, c)); return !!g && g < oggi; }), vivi = Object.keys(calc.elementi), figli = (e) => vivi.filter((x) => b.elementi[x].padre === e);
+      const una = (e) => {
+        const f = figli(e), o = st ? (st.opzioni || []).find((x) => x.id === cella(e, st)) : null, dc = date.find((c) => giorno(cella(e, c))), pc = pers.find((c) => (cella(e, c) || []).length);
+        return { nome: b.elementi[e].nome || '', stato: o ? { nome: o.nome || '', colore: o.colore || '', fatto: calc.fatte.includes(o.id) } : null, owner: pc ? cella(e, pc).slice(0, 10) : [], scadenza: dc ? giorno(cella(e, dc)) : null, ritardo: tardi(e), avanzamento: calc.elementi[e], fatti: f.filter((x) => calc.elementi[x] === 100).length, sotto: f.length };
+      };
+      const out = {}; (elementi || []).forEach((e) => { out[e] = U.ha(calc.elementi, e) ? una(e) : null; });
+      return { id, titolo: d.titolo, ruolo: r, eliminato: !!d.eliminato, board: Object.assign({ ritardi: vivi.filter((e) => !b.elementi[e].padre && [e].concat(figli(e)).some(tardi)).length }, calc.board), elementi: out };
+    },
     async importa(id, b) { await serve(id, 'admin'); await KV.set('z:' + id, Object.assign(vuotaZ(), b, { storico: [] })); },
     async viste(boardId) { const u = await devoEssere(); return ((await KV.get('zv:' + u.id)) || []).filter((v) => v.board === boardId); },
     async salvaVista(v) { const u = await devoEssere(); await KV.muta('zv:' + u.id, (l) => { l = (l || []).filter((x) => x.id !== v.id); l.push(v); return l; }); },
     async eliminaVista(id) { const u = await devoEssere(); await KV.muta('zv:' + u.id, (l) => (l || []).filter((x) => x.id !== id)); }
+  };
+
+  /* legami vivi tra lavagne di iris e board di zeno: le regole sono quelle del server (server/worker.js), che le spiega.
+     Per ogni tipo: se vuole l'oggetto e l'elemento (1 sì, 0 no, 2 facoltativo) e il ruolo minimo sulla lavagna e sulla board per crearlo */
+  const TIPI_LEGAME = { postit: [1, 1, 'editor', 'editor'], voto: [1, 1, 'editor', 'editor'], scheda: [1, 2, 'editor', 'lettore'], lavagna: [0, 2, 'lettore', 'editor'], coppia: [0, 0, 'editor', 'editor'] };
+  const viviZ = async (board, ids) => { const el = D.zeno.calcola(await leggiZ(board)).elementi; return ids.filter((x) => U.ha(el, x)); };
+  async function aggiornaSospesi(board) {
+    const mie = Object.values(await tab('legami')).filter((g) => g.board === board && g.elemento); if (!mie.length) return;
+    const vivi = new Set(await viviZ(board, mie.map((g) => g.elemento))); await mutaTab('legami', (t) => { Object.values(t).forEach((g) => { if (g.board === board && g.elemento) g.sospeso = !vivi.has(g.elemento); }); }); avvisa('legami', { doc: board });
+  }
+  /* i legami che rispettano una condizione, come li vede la persona: del documento che non può aprire resta solo l'identificativo */
+  async function legamiDi(u, cond) {
+    const docs = await tab('documenti'), mem = await tab('membri'), ruolo = (d) => (d.proprietario === u.id ? 'admin' : (mem[d.id + '|' + u.id] || {}).ruolo || null);
+    const capo = (id) => { const d = docs[id], r = ruolo(d); return r ? { id, titolo: d.titolo, ruolo: r, eliminato: !!d.eliminato } : { id, titolo: null, ruolo: null, eliminato: false }; };
+    return Object.values(await tab('legami')).filter((g) => docs[g.lavagna] && docs[g.board] && cond(g)).sort((a, b) => a.n - b.n).map((g) => ({ id: g.id, tipo: g.tipo, lavagna: capo(g.lavagna), oggetto: g.oggetto, board: capo(g.board), elemento: g.elemento, chi: g.chi, il: g.il, sospeso: !!g.sospeso }));
+  }
+  const apertiEntrambi = (g) => !g.sospeso && g.lavagna.ruolo && g.board.ruolo && !g.lavagna.eliminato && !g.board.eliminato;
+  D.legami = {
+    async crea(tipo, lavagna, board, coppie) {
+      const T = U.ha(TIPI_LEGAME, tipo) ? TIPI_LEGAME[tipo] : null, docs = await tab('documenti'); if (!T) throw errore('legame', 'Tipo di collegamento non valido');
+      const cerca = async (id, app, minimo) => { const d = docs[id]; if (!d) throw errore('assente', 'Documento non trovato'); const x = await serve(id, minimo); if (d.eliminato) throw errore('cestino', 'Il documento è nel cestino'); if (d.app !== app) throw errore('app', app === 'iris' ? 'Serve una lavagna di iris' : 'Serve una board di zeno'); return x; };
+      const { u } = await cerca(lavagna, 'iris', T[2]); await cerca(board, 'zeno', T[3]);
+      const lista = (coppie && coppie.length ? coppie : [{}]).map((x) => ({ oggetto: x.oggetto || '', elemento: x.elemento || '' })), bene = (v, k) => k === 2 || !!v === !!k;
+      if (lista.length > 200 || (!T[0] && lista.length > 1) || lista.some((x) => !bene(x.oggetto, T[0]) || !bene(x.elemento, T[1]))) throw errore('legame', 'Collegamento non valido');
+      const el = Array.from(new Set(lista.map((x) => x.elemento).filter(Boolean))); if ((await viviZ(board, el)).length !== el.length) throw errore('assente', 'L\'elemento non è più nella board');
+      const fatti = [];
+      await mutaTab('legami', (t) => { let n = Object.values(t).reduce((m, g) => Math.max(m, g.n || 0), 0); lista.forEach((x) => {
+        if (Object.values(t).some((g) => (x.oggetto && g.lavagna === lavagna && g.oggetto === x.oggetto) || (tipo === 'lavagna' && g.tipo === tipo && g.board === board && g.elemento === x.elemento) || (g.tipo === tipo && g.lavagna === lavagna && g.board === board && g.oggetto === x.oggetto && g.elemento === x.elemento))) return;
+        const g = { id: U.uid(), tipo, lavagna, oggetto: x.oggetto, board, elemento: x.elemento, chi: u.id, il: U.ora(), sospeso: false, n: ++n }; t[g.id] = g; fatti.push(g.id); }); });
+      if (!fatti.length) throw errore('esiste', tipo === 'lavagna' ? 'C\'è già una lavagna collegata' : 'È già collegato');
+      avvisa('legami', { doc: lavagna }); avvisa('legami', { doc: board }); return legamiDi(u, (g) => fatti.includes(g.id));
+    },
+    async togli(ids) {
+      const u = await devoEssere(), l = (await legamiDi(u, (g) => (ids || []).includes(g.id))).filter((g) => [g.lavagna, g.board].some((d) => livello(d.ruolo) >= 1 && !d.eliminato));
+      if (l.length) { await mutaTab('legami', (t) => { l.forEach((g) => { delete t[g.id]; }); }); Array.from(new Set(l.flatMap((g) => [g.lavagna.id, g.board.id]))).forEach((doc) => avvisa('legami', { doc })); }
+      return { tolti: l.map((g) => g.id) };
+    },
+    async documento(docId) { const { u } = await serve(docId, 'lettore'); return legamiDi(u, (g) => g.lavagna === docId || g.board === docId); },
+    async tutti() {
+      const u = await devoEssere();
+      return { legami: (await legamiDi(u, () => true)).filter(apertiEntrambi), nomi: Object.values(await tab('nomi_gruppi')).filter((x) => x.utente === u.id).sort((a, b) => String(b.il).localeCompare(a.il)).map((x) => ({ documento: x.documento, nome: x.nome })) };
+    },
+    async nome(docId, nome) { const { u } = await serve(docId, 'lettore'); nome = String(nome || '').trim().slice(0, 80); await mutaTab('nomi_gruppi', (t) => { const k = u.id + '|' + docId; if (nome) t[k] = { utente: u.id, documento: docId, nome, il: U.ora() }; else delete t[k]; }); }
+  };
+  /* accesso intelligente: chi, tra le persone dei documenti collegati, non può aprirne un altro dello stesso gruppo */
+  D.accessi = {
+    async avvisi(docId) {
+      const u = await devoEssere(); if (docId) await serve(docId, 'lettore'); let l = (await D.legami.tutti()).legami; if (!l.length) return [];
+      const capi = {}, radice = (x) => { while (capi[x] !== x) x = capi[x]; return x; }; l.forEach((g) => { [g.lavagna.id, g.board.id].forEach((x) => { if (!capi[x]) capi[x] = x; }); capi[radice(g.lavagna.id)] = radice(g.board.id); });
+      if (docId) { if (!capi[docId]) return []; l = l.filter((g) => radice(g.lavagna.id) === radice(docId)); }
+      const docs = {}, vicini = {}, tabD = await tab('documenti'), mem = Object.values(await tab('membri')), pr = await tab('profili'), dentro = {};
+      l.forEach((g) => { docs[g.lavagna.id] = Object.assign({ app: 'iris' }, g.lavagna); docs[g.board.id] = Object.assign({ app: 'zeno' }, g.board); [[g.lavagna.id, g.board.id], [g.board.id, g.lavagna.id]].forEach(([a, b]) => { (vicini[a] = vicini[a] || new Set()).add(b); }); });
+      const ids = Object.keys(docs), metti = (doc, chi, r) => { (dentro[chi] = dentro[chi] || {})[doc] = r; }; mem.forEach((m) => { if (docs[m.documento]) metti(m.documento, m.utente, m.ruolo); }); ids.forEach((id) => metti(id, tabD[id].proprietario, 'admin'));
+      const ruolo = (chi, doc) => (dentro[chi] || {})[doc], out = {}, meno = (a, b) => (livello(a) <= livello(b) ? a : b);
+      const avviso = (tipo, chi, doc, da, perche) => { const k = chi + '|' + doc; if (chi === u.id || out[k] || ruolo(chi, doc) || livello(docs[doc].ruolo) < 1) return; out[k] = { tipo, persona: chi, documento: doc, da, ruolo: meno(ruolo(chi, da) || 'lettore', 'editor'), perche }; };
+      for (const g of l) {
+        if (!g.elemento || g.tipo === 'scheda') continue; const b = await leggiZ(g.board.id), nome = (b.elementi[g.elemento] || {}).nome || '';
+        Object.values(b.colonne).filter((c) => c.tipo === 'persona' && !c.eliminato).forEach((c) => ((b.celle[g.elemento + '|' + c.id] || {}).v || []).forEach((chi) => { if (g.tipo === 'lavagna') avviso('serve', chi, g.lavagna.id, g.board.id, 'È owner di "' + nome + '", che ha questa lavagna collegata'); else avviso('serve', chi, g.board.id, g.lavagna.id, 'È owner di "' + nome + '", che è in questa board'); }));
+      }
+      const partenza = (chi, doc) => Array.from(vicini[doc] || []).filter((x) => ruolo(chi, x)).sort((a, b) => livello(ruolo(chi, b)) - livello(ruolo(chi, a)))[0];
+      Object.values(await tab('richieste')).filter((x) => x.stato === 'tentativo' && docs[x.documento]).forEach((x) => { const da = partenza(x.utente, x.documento); if (da) avviso('serve', x.utente, x.documento, da, 'Ha provato a modificare un post-it collegato a questa board'); });
+      Object.keys(dentro).forEach((chi) => ids.forEach((id) => {
+        if (ruolo(chi, id)) return; let da = partenza(chi, id); const vicino = !!da; if (!da) da = Object.keys(dentro[chi]).find((x) => radice(x) === radice(id)); if (!da) return;
+        avviso('facoltativo', chi, id, da, 'È in "' + docs[da].titolo + '"' + (vicino ? ', che è collegata a questo documento' : ', dello stesso gruppo'));
+      }));
+      const no = await tab('avvisi_ignorati'), breve = (id) => ({ id, app: docs[id].app, titolo: docs[id].titolo });
+      return Object.values(out).filter((a) => pr[a.persona] && !no[[u.id, a.documento, a.persona, a.tipo].join('|')]).sort((a, b) => (a.tipo === 'serve' ? 0 : 1) - (b.tipo === 'serve' ? 0 : 1)).map((a) => ({ tipo: a.tipo, persona: { id: a.persona, nome: nomeDi(pr[a.persona]), avatar: pr[a.persona].avatar || null }, documento: breve(a.documento), da: breve(a.da), ruolo: a.ruolo, perche: a.perche }));
+    },
+    async ignora(docId, persona, tipo) { const { u } = await serve(docId, 'lettore'); await mutaTab('avvisi_ignorati', (t) => { t[[u.id, docId, persona, tipo].join('|')] = { utente: u.id, documento: docId, persona, tipo }; }); },
+    async invita(docId, persona, ruolo) {
+      const { u } = await serve(docId, 'editor'), vicini = (await legamiDi(u, (g) => g.lavagna === docId || g.board === docId)).map((g) => (g.lavagna.id === docId ? g.board : g.lavagna)).filter((d) => d.ruolo);
+      const p = (await tab('profili'))[persona]; let sua = false; for (const d of p && vicini.length ? (await D.documenti.elenca('iris')).concat(await D.documenti.elenca('zeno')) : []) if (d.membri.includes(persona)) sua = true;
+      if (!sua) throw errore('assente', 'Questa persona non è in un documento collegato');
+      const x = await D.condivisione.invita(docId, p.email, ruolo); await mutaTab('richieste', (t) => { delete t[docId + '|' + persona]; }); return { diretto: x.diretto, inviata: x.inviata };
+    },
+    async chiedi(docId) {
+      const u = await devoEssere(), d = (await tab('documenti'))[docId]; if (!d || d.eliminato) throw errore('assente', 'Il documento non c\'è più'); if (await ruoloSu(docId, u.id)) throw errore('esiste', 'Hai già accesso a questo documento');
+      const k = docId + '|' + u.id, r = (await tab('richieste'))[k]; if (r && r.stato === 'chiesta') return { chiesta: true, il: r.il };
+      const resta = r && r.stato === 'rifiutata' ? Date.parse(r.il) + 86400000 - Date.now() : 0; if (resta > 0) { const e = errore('attesa', 'Hai già chiesto l\'accesso da poco: puoi chiederlo di nuovo tra ' + Math.ceil(resta / 3600000) + ' ore'); e.attesa = Math.ceil(resta / 1000); throw e; }
+      const il = U.ora(); await mutaTab('richieste', (t) => { t[k] = { documento: docId, utente: u.id, stato: 'chiesta', il }; }); avvisa('richieste', { doc: docId }); return { chiesta: true, il };
+    },
+    async segna(board) { const u = await devoEssere(); if ((await legamiDi(u, (g) => g.board === board)).some((g) => g.lavagna.ruolo && !g.board.ruolo)) await mutaTab('richieste', (t) => { const k = board + '|' + u.id; if (!t[k]) t[k] = { documento: board, utente: u.id, stato: 'tentativo', il: U.ora() }; }); },
+    async richieste(docId) {
+      const u = await devoEssere(), docs = await tab('documenti'), pr = await tab('profili'), out = [];
+      for (const r of Object.values(await tab('richieste')).sort((a, b) => String(a.il).localeCompare(b.il))) { const d = docs[r.documento], p = pr[r.utente]; if (r.stato !== 'chiesta' || !d || d.eliminato || !p || (docId && d.id !== docId) || (await ruoloSu(d.id, u.id)) !== 'admin' || await ruoloSu(d.id, p.id)) continue; out.push({ documento: { id: d.id, app: d.app, titolo: d.titolo }, persona: { id: p.id, nome: nomeDi(p), email: p.email, avatar: p.avatar || null }, il: r.il }); }
+      return out;
+    },
+    async rispondi(docId, persona, ruolo) {
+      const g = await gestione(docId, 'admin'), k = docId + '|' + persona; if (ruolo && ruolo !== 'lettore' && ruolo !== 'editor') throw errore('ruolo', 'Una richiesta si accetta come Editor o come Lettore'); if (g.d.eliminato) throw errore('cestino', 'Il documento è nel cestino: ripristinalo per invitare');
+      let c = false; await mutaTab('richieste', (t) => { if (!t[k] || t[k].stato !== 'chiesta') return; c = true; if (ruolo) delete t[k]; else Object.assign(t[k], { stato: 'rifiutata', il: U.ora() }); }); if (!c) throw errore('assente', 'La richiesta non c\'è più');
+      if (ruolo) { await mutaTab('membri', (m) => { m[k] = { documento: docId, utente: persona, ruolo, dal: U.ora() }; }); await annota(docId, g, 'invita', 'Richiesta di accesso di ' + nomeDi((await tab('profili'))[persona]) + ' accettata, come ' + NOMI_RUOLI[ruolo]); avvisa('membri', { doc: docId }); }
+      avvisa('richieste', { doc: docId });
+    }
   };
 
   /* iris: le versioni salvate della lavagna (punto 189); il documento Yjs vivo lo apre iris/js/sync.js */

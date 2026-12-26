@@ -41,7 +41,7 @@
   const emetti = (m) => asc.slice().forEach((f) => { try { f(m); } catch (e) { console.error(e); } });
 
   /* una scrittura che non arriva al server lo dice chiaro, con il rimedio: mai una perdita silenziosa */
-  const LETTURE = ['condivisione.links', 'file.url', 'iris.leggiVersione', 'zeno.avanzamento'];
+  const LETTURE = ['condivisione.links', 'file.url', 'iris.leggiVersione', 'zeno.avanzamento', 'accessi.avvisi', 'accessi.richieste', 'documenti.avvio'];
   const scrive = (f) => f.indexOf('accesso.') !== 0 && !COPIA.includes(f) && !LETTURE.includes(f);
   const noRete = (f, causa) => errore('rete', scrive(f) ? 'Non salvato: ' + causa + '. Riprova quando torna la rete.' : causa.charAt(0).toUpperCase() + causa.slice(1) + ': riprova tra poco', { scrittura: scrive(f) });
   /* `gettone` sostituisce quello della sessione in uso (una stringa vuota: nessuno): serve alle chiamate che non riguardano
@@ -63,7 +63,7 @@
     return j.r;
   }
   /* le letture restano in copia sul dispositivo: se la rete manca si lavora sull'ultima copia */
-  const COPIA = ['documenti.elenca', 'documenti.apri', 'profilo.leggi', 'rubrica.elenca', 'condivisione.membri', 'zeno.carica', 'zeno.viste', 'zeno.mie', 'iris.commenti', 'iris.versioni'];
+  const COPIA = ['documenti.elenca', 'documenti.apri', 'profilo.leggi', 'rubrica.elenca', 'condivisione.membri', 'zeno.carica', 'zeno.viste', 'zeno.mie', 'iris.commenti', 'iris.versioni', 'zeno.schede', 'legami.documento', 'legami.tutti'];
   async function rpc(f, ...a) {
     const k = io && !lettura && COPIA.includes(f) ? 'nv:' + io.id + ':' + f + ':' + JSON.stringify(a) : null;
     try { const r = await chiama(f, a); if (k) KV.set(k, r).catch(() => { /* */ }); return r; }
@@ -186,11 +186,13 @@
   const D = { modo: 'nuvola', RUOLI: P.RUOLI, permessi: P.permessi };
   const via = (ns, nomi) => { D[ns] = D[ns] || {}; nomi.forEach((n) => { D[ns][n] = (...a) => rpc(ns + '.' + n, ...a); }); };
   via('rubrica', ['elenca', 'aggiungi', 'rimuovi']);
-  via('documenti', ['elenca', 'apri', 'crea', 'rinomina', 'descrivi', 'tocca', 'elimina', 'ripristina', 'distruggi']);
+  via('documenti', ['elenca', 'apri', 'crea', 'avvio', 'rinomina', 'descrivi', 'tocca', 'elimina', 'ripristina', 'distruggi']);
   via('condivisione', ['membri', 'invita', 'rinvia', 'cambiaRuolo', 'cedi', 'rimuovi', 'creaLink', 'links', 'revocaLink', 'usaLink', 'esci', 'lettura', 'linkLettura', 'registro']);
   via('master', ['documenti', 'registro']);
-  via('zeno', ['carica', 'applica', 'mie', 'avanzamento', 'importa', 'viste', 'salvaVista', 'eliminaVista']);
+  via('zeno', ['carica', 'applica', 'mie', 'avanzamento', 'schede', 'importa', 'viste', 'salvaVista', 'eliminaVista']);
   via('iris', ['versioni', 'salvaVersione', 'leggiVersione', 'commenti', 'commenta', 'aggiornaCommento']);
+  via('legami', ['crea', 'togli', 'documento', 'tutti', 'nome']);
+  via('accessi', ['avvisi', 'ignora', 'invita', 'chiedi', 'segna', 'richieste', 'rispondi']);
   D.zeno.calcola = P.zeno.calcola;
 
   /* `resta` parte sempre come booleano esplicito: solo `false` apre una sessione breve. Il server di prova, in locale, accetta anche un
