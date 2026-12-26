@@ -745,7 +745,64 @@ const vero = (c, m) => { if (!c) throw new Error(m); };
     }
   });
 
-  console.log('14. Uso senza rete');
+  console.log('14. Tempo reale che cade e ospite senza tempo reale');
+  /* in modalità prova non c'è una connessione da far cadere: la pagina riceve, prima dei suoi script, una connessione finta che la board
+     segue come quella del server (window.__rt la fa cadere e riaprire) e un intervallo corto per le riletture dell'ospite */
+  const finta = (su) => { const st = { su, asc: [], maniglie: 0 }; window.__rt = { st, cadi() { st.su = false; st.asc.slice().forEach((f) => f({ t: 'chiuso' })); }, riapri() { st.su = true; st.asc.slice().forEach((f) => f({ t: 'aperto' })); } };
+    window.N = window.N || {}; window.N.Z = { RILETTURA: 400 }; window.N.Nuvola = { canale() { st.maniglie++; return { get aperto() { return st.su; }, on(f) { st.asc.push(f); return () => { st.asc = st.asc.filter((x) => x !== f); }; }, invia() { return false; }, chiudi() { st.maniglie--; } }; } }; };
+  /* una modifica fatta da un altro senza che l'avviso arrivi a nessuno, come quando la connessione è caduta */
+  const muta = (p, id, nome) => p.evaluate(async (x) => { await N.KV.muta('z:z-trasloco', (b) => { b.elementi[x.id] = Object.assign({}, b.elementi[x.id], { nome: x.nome }); return b; }); await N.D.documenti.tocca('z-trasloco'); }, { id, nome });
+  const nome = (p, id) => p.locator('.zt tr[data-el="' + id + '"] .ntx').innerText();
+  const conta = (p) => p.evaluate(() => { window.__letture = 0; const v = N.D.zeno.carica; N.D.zeno.carica = (...a) => { window.__letture++; return v(...a); }; });
+  await prova('la connessione cade e si riapre: la board si rilegge da sola; chi scrive non è interrotto; le modifiche in coda non si perdono e non partono due volte', async () => {
+    const c2 = await nuovoCtx(), a = await entra(c2, 'Admin'), p = await pagina(c2); await p.addInitScript(finta, true);
+    await p.goto(URL); await p.waitForSelector('.acard'); await p.getByRole('button', { name: /Entra come Editor/ }).click(); await p.waitForSelector('.home'); await apri(p, 'Trasloco'); uguali(await p.evaluate(() => window.__rt.st.maniglie + ',' + window.__rt.st.asc.length), '1,1', 'la board segue la connessione del documento');
+    /* un avviso perso: senza riconnessione non arriva, con la riconnessione sì */
+    await conta(p); await muta(a, 'e2', 'Cambiato a connessione caduta'); await p.waitForTimeout(500); uguali(await nome(p, 'e2'), 'Disdetta contratto luce e gas', 'l\'avviso è andato perso'); uguali(await p.evaluate(() => window.__letture), 0, 'nessuna rilettura finché la connessione regge');
+    await p.evaluate(() => { window.__rt.cadi(); }); await p.waitForTimeout(200); uguali(await p.evaluate(() => window.__letture), 0, 'la caduta da sola non rilegge'); await p.evaluate(() => { window.__rt.riapri(); });
+    await p.waitForFunction(() => document.querySelector('.zt tr[data-el="e2"] .ntx').textContent === 'Cambiato a connessione caduta', null, { timeout: 5000 }); uguali(await p.evaluate(() => window.__letture), 1, 'una rilettura alla riapertura');
+    /* chi sta scrivendo: la rilettura aspetta, il testo e il fuoco restano; con Invio la riga nasce una volta sola e poi arriva il resto */
+    await p.locator('[data-addel="g-prima"]').click(); await p.keyboard.type('Riga scritta a metà'); await muta(a, 'e3', 'Secondo cambio'); await p.evaluate(() => { window.__rt.cadi(); window.__rt.riapri(); }); await p.waitForTimeout(1600);
+    uguali(await p.evaluate(() => [document.activeElement.dataset.addel, document.activeElement.value, document.querySelector('.zt tr[data-el="e3"] .ntx').textContent, window.__letture].join('|')), 'g-prima|Riga scritta a metà|Scatoloni e nastro adesivo|1', 'mentre scrive non cambia nulla sotto le mani');
+    await p.keyboard.press('Enter'); await fermo(p); await p.evaluate(() => document.activeElement.blur()); await p.waitForFunction(() => document.querySelector('.zt tr[data-el="e3"] .ntx').textContent === 'Secondo cambio', null, { timeout: 5000 });
+    uguali(await a.evaluate(async () => Object.values((await N.D.zeno.carica('z-trasloco')).elementi).filter((e) => e.nome === 'Riga scritta a metà').length), 1, 'la riga scritta c\'è, una volta sola');
+    /* una modifica locale ancora in viaggio quando la connessione si riapre: non riparte, resta a schermo, e alla fine c'è una volta sola */
+    await p.evaluate(() => { window.__n = 0; window.__tieni = new Promise((ok) => { window.__lascia = ok; }); const v = N.D.zeno.applica; N.D.zeno.applica = async (...x) => { window.__n++; await window.__tieni; N.D.zeno.applica = v; return v(...x); }; N.Z.aperta.invia({ t: 'cella', el: 'e7', col: 'c-costo', v: 77 }); });
+    await muta(a, 'e8', 'Terzo cambio'); await p.evaluate(() => { window.__rt.cadi(); window.__rt.riapri(); }); await p.waitForTimeout(700);
+    uguali(await p.evaluate(() => [window.__n, N.Z.aperta.coda.length, N.Z.aperta.inviando, N.Z.aperta.cella('e7', 'c-costo')].join()), '1,1,true,77', 'in viaggio una volta sola, e ancora in coda'); vero(/77,00/.test(await cella(p, 'e7', 'c-costo').innerText()), 'il valore locale resta a schermo');
+    await p.evaluate(() => window.__lascia()); await fermo(p); await p.waitForFunction(() => document.querySelector('.zt tr[data-el="e8"] .ntx').textContent === 'Terzo cambio', null, { timeout: 5000 });
+    uguali(await a.evaluate(async () => { const b = await N.D.zeno.carica('z-trasloco'); return [b.celle['e7|c-costo'].v, b.celle['e7|c-costo'].ver, b.storico.filter((s) => s.el === 'e7' && s.col === 'c-costo').length].join(); }), '77,1,1', 'sul server una scrittura sola'); uguali(await p.evaluate(() => [window.__n, N.Z.aperta.conflitti.length, N.Z.aperta.nonInviate.length].join()), '1,0,0', 'nessun doppio invio, conflitto o rifiuto'); vero(/77,00/.test(await cella(p, 'e7', 'c-costo').innerText()), 'valore a schermo');
+    /* uscendo dalla board la connessione viene lasciata */
+    await p.evaluate(() => { location.hash = '#/'; }); await p.waitForSelector('.home'); uguali(await p.evaluate(() => window.__rt.st.maniglie + ',' + window.__rt.st.asc.length), '0,0', 'connessione lasciata');
+    await c2.close();
+  });
+  await prova('letture accavallate: una risposta più vecchia che arriva dopo non sovrascrive la più nuova, e ciò che è in coda resta sopra', async () => {
+    const c2 = await nuovoCtx(), p = await entra(c2, 'Admin'); await apri(p, 'Trasloco');
+    const r = await p.evaluate(async () => {
+      const B = N.Z.aperta, vera = N.D.zeno.carica, invio = N.D.zeno.applica, foto = await vera(B.id), copia = (n) => { const x = JSON.parse(JSON.stringify(foto)); x.elementi.e1.nome = n; return x; };
+      N.D.zeno.applica = () => new Promise(() => { /* l'invio resta in viaggio */ }); B.invia({ t: 'cella', el: 'e7', col: 'c-costo', v: 55 });
+      let prima, seconda, n = 0; const p1 = new Promise((ok) => { prima = ok; }), p2 = new Promise((ok) => { seconda = ok; }); N.D.zeno.carica = () => (++n === 1 ? p1 : p2);
+      const a = B.carica(), b = B.carica(); seconda(copia('Lettura nuova')); await b; const dopoNuova = B.dati.elementi.e1.nome; prima(copia('Lettura vecchia')); await a;
+      N.D.zeno.carica = vera; N.D.zeno.applica = invio; return [dopoNuova, B.dati.elementi.e1.nome, B.cella('e7', 'c-costo'), B.coda.length].join('|');
+    });
+    uguali(r, 'Lettura nuova|Lettura nuova|55|1', 'vale la lettura partita per ultima; la modifica locale resta'); await c2.close();
+  });
+  await prova('ospite senza tempo reale: rilegge la board a intervalli, solo a scheda visibile, e smette quando il tempo reale torna; chi ha un conto non lo fa', async () => {
+    const c2 = await nuovoCtx(), a = await entra(c2, 'Admin'), cod = await a.evaluate(async () => (await N.D.condivisione.linkLettura('z-trasloco', 0)).codice);
+    const p = await pagina(c2); await p.addInitScript(finta, false); await p.goto(URL + '#/leggi/' + cod); await p.waitForSelector('header.top.osp'); await p.waitForSelector('.zt tr[data-el]', { timeout: 10000 }); await conta(p);
+    await muta(a, 'e2', 'Arrivata con la rilettura'); await p.waitForFunction(() => document.querySelector('.zt tr[data-el="e2"] .ntx').textContent === 'Arrivata con la rilettura', null, { timeout: 5000 });
+    await p.waitForFunction(() => window.__letture >= 3, null, { timeout: 5000 });
+    /* scheda nascosta: le riletture si fermano; di nuovo a vista: riprendono */
+    await p.evaluate(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }); }); await p.waitForTimeout(500); const ferme = await p.evaluate(() => window.__letture); await p.waitForTimeout(1300); uguali(await p.evaluate(() => window.__letture), ferme, 'a scheda nascosta nessuna rilettura');
+    await p.evaluate(() => { delete document.visibilityState; }); await p.waitForFunction((n) => window.__letture > n, ferme, { timeout: 5000 });
+    /* torna il tempo reale: basta intervalli */
+    await p.evaluate(() => { window.__rt.riapri(); }); await p.waitForTimeout(600); const conRt = await p.evaluate(() => window.__letture); await p.waitForTimeout(1300); uguali(await p.evaluate(() => window.__letture), conRt, 'con il tempo reale nessuna rilettura a intervalli'); uguali(await toast(p), '', 'nessun avviso');
+    /* un Editor con la connessione giù non rilegge a intervalli: per lui vale la riconnessione */
+    const e = await pagina(c2); await e.addInitScript(finta, false); await e.goto(URL); await e.waitForSelector('.acard'); await e.getByRole('button', { name: /Entra come Editor/ }).click(); await e.waitForSelector('.home'); await apri(e, 'Trasloco'); await conta(e); await e.waitForTimeout(1300); uguali(await e.evaluate(() => window.__letture), 0, 'nessuna rilettura a intervalli per chi ha un conto');
+    await c2.close();
+  });
+
+  console.log('15. Uso senza rete');
   await prova('service worker: si installa e mette in cache tutti i file, compreso nucleo/config.js', async () => {
     const r = await s.evaluate(async () => { await navigator.serviceWorker.register('sw.js'); await navigator.serviceWorker.ready; const t0 = Date.now(); let ks = []; while (Date.now() - t0 < 8000) { ks = await caches.keys(); if (ks.length) { const c = await caches.open(ks[0]); const q = await c.keys(); if (q.length >= 30) return { ks, n: q.length, cfg: q.some((x) => /nucleo\/config\.js$/.test(x.url)), nuovi: ['modelli', 'partenze'].every((f) => q.some((x) => x.url.endsWith('js/' + f + '.js'))) }; } await new Promise((f) => setTimeout(f, 100)); } return { ks, n: 0 }; });
     vero(r.ks.join(',').indexOf('np:zeno:' + (await s.evaluate(() => N.APP.versione)) + ':') === 0, 'nome della memoria: ' + r.ks.join(',')); uguali(r.n, 37, 'file in memoria'); vero(r.cfg && r.nuovi, 'config.js, modelli.js e partenze.js in cache');
