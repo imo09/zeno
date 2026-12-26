@@ -21,31 +21,44 @@
 <h2>2. Dati trattati</h2>
 <ol>
 <li><b>Dati del conto</b>: indirizzo email, nome scelto dall'utente, eventuale immagine del profilo, preferenze (tema, schermata di avvio).</li>
-<li><b>Dati di accesso</b>: codici e link di accesso e sessioni. Di questi il server conserva solo un'impronta non reversibile, non il valore.</li>
+<li><b>Dati di accesso</b>: password, codici e link di accesso, sessioni. Della password il server non riceve mai il testo: il browser ne ricava una chiave e manda quella, e il server ne conserva solo un'impronta non reversibile. Anche di codici, link e sessioni resta solo l'impronta, non il valore. Per ogni sessione si conservano l'app usata, un'etichetta ricavata dal browser (per esempio "Chrome su Windows"), la data di apertura e quella dell'ultimo uso: sono i "Dispositivi collegati" del Profilo.</li>
 <li><b>Contenuti</b>: le lavagne di iris e le board di zeno con tutto ciò che l'utente vi inserisce (testi, commenti, file allegati, immagini), le versioni salvate e lo storico delle modifiche.</li>
-<li><b>Dati di condivisione</b>: con chi è condiviso ogni documento e con quale ruolo, inviti in attesa, rubrica dei contatti inserita dall'utente (nome ed email dei collaboratori).</li>
-<li><b>Dati tecnici</b>: indirizzo IP della connessione, usato per limitare gli abusi nelle richieste di codice; registri tecnici degli errori del servizio.</li>
+<li><b>Dati di condivisione</b>: con chi è condiviso ogni documento e con quale ruolo, chi ne è il titolare, inviti in attesa (indirizzo invitato, ruolo, chi ha invitato, data dell'ultimo invio), link creati, rubrica dei contatti inserita dall'utente (nome ed email dei collaboratori).</li>
+<li><b>Registro delle azioni di gestione</b>: per ogni documento, chi ha fatto che cosa e quando tra inviti, cambi di ruolo, cessioni, rimozioni, uscite, link creati e revocati, lettura con il link accesa o spenta. Una riga può contenere l'indirizzo email invitato. Il registro non riguarda il contenuto del documento.</li>
+<li><b>Dati tecnici</b>: indirizzo IP della connessione, usato per limitare gli abusi (richieste di codice, prove di password, chiamate senza accesso); registri tecnici degli errori del servizio, senza indirizzi email, codici o contenuti.</li>
 </ol>
 <p>Le app non usano strumenti di statistica, profilazione o pubblicità e non contengono contenuti di terze parti. I contenuti sono scelti dall'utente: si chiede di non inserire categorie particolari di dati (salute, opinioni politiche e simili) né dati di altre persone senza averne titolo.</p>
 
 <h2>3. Finalità e basi giuridiche</h2>
 <ol>
-<li><b>Fornire il servizio</b> (creare il conto, far entrare l'utente, salvare e sincronizzare i documenti, permettere la collaborazione) e <b>inviare il codice di accesso via email</b>: esecuzione del contratto, articolo 6, paragrafo 1, lettera b) del GDPR.</li>
-<li><b>Sicurezza e prevenzione degli abusi</b> (limiti sulle richieste, registri degli errori): legittimo interesse del titolare, articolo 6, paragrafo 1, lettera f).</li>
+<li><b>Fornire il servizio</b> (creare il conto, far entrare l'utente, salvare e sincronizzare i documenti, permettere la collaborazione) e <b>inviare le email di servizio</b> (codice di accesso, avviso di cambio password, invito a un documento): esecuzione del contratto, articolo 6, paragrafo 1, lettera b) del GDPR.</li>
+<li><b>Sicurezza e prevenzione degli abusi</b> (limiti sulle richieste, blocco dopo le password errate, registro delle azioni di gestione, registri degli errori): legittimo interesse del titolare, articolo 6, paragrafo 1, lettera f).</li>
+<li><b>Email d'invito a chi non ha un conto</b>: l'indirizzo lo scrive il collaboratore che invita, per condividere un documento con quella persona; è trattato solo per recapitare l'invito e per riconoscere la persona se accede: legittimo interesse del titolare e di chi invita, articolo 6, paragrafo 1, lettera f).</li>
 </ol>
-<p>Non vengono inviate comunicazioni commerciali. L'unica email che il servizio spedisce è quella con il codice di accesso.</p>
+<p>Non vengono inviate comunicazioni commerciali. Il servizio spedisce solo tre email, tutte dall'indirizzo <span class="mono">noreply@nautargo.com</span>:</p>
+<ol>
+<li><b>Codice di accesso</b>: il codice a sei cifre e il link per entrare, a chi li chiede.</li>
+<li><b>Avviso di cambio password</b>: al titolare del conto, quando la password viene impostata o cambiata; al massimo 3 al giorno.</li>
+<li><b>Invito a un documento</b>: parte quando un Admin o un Editor invita un indirizzo da "Condividi". Contiene solo il nome di chi invita (o, se non ha scritto un nome, la parte del suo indirizzo prima della chiocciola), il titolo del documento, il ruolo assegnato, il nome dell'app e il link al documento; nessun testo libero e mai l'indirizzo intero di chi invita. Limiti: 20 inviti al giorno per persona, un'email ogni 24 ore per lo stesso documento e lo stesso indirizzo, 100 email d'invito al giorno in tutto il servizio. Chi riceve un invito da uno sconosciuto può ignorarlo: senza accesso non nasce nessun conto.</li>
+</ol>
 
 <h2>4. Come si entra e cosa resta sul dispositivo</h2>
 <ol>
-<li>L'accesso avviene con un codice a sei cifre inviato all'indirizzo email, valido 10 minuti, oppure con il link contenuto nella stessa email. Non esistono password.</li>
-<li>Le app non usano cookie. Sul dispositivo salvano, nella memoria del browser, ciò che serve a funzionare: il gettone della sessione, il profilo, le preferenze, una copia dei documenti aperti per lavorare anche senza rete.</li>
-<li>Con "Esci" le copie sul dispositivo vengono cancellate. Con "Esci da tutti i dispositivi" si chiudono tutte le sessioni.</li>
+<li>La prima volta si entra con un codice a sei cifre inviato all'indirizzo email, valido 10 minuti, oppure con il link contenuto nella stessa email. Dopo il primo accesso l'app propone di scegliere una password, che si può rimandare: da allora si entra con email e password, e il codice via email resta sempre disponibile.</li>
+<li><b>Password</b>: non lascia mai il dispositivo in chiaro. Il browser ne ricava una chiave con un calcolo volutamente lungo (PBKDF2-SHA-256, 600.000 giri) e manda al server solo quella; il server ne conserva un'impronta con un sale casuale proprio. Dopo 5 password errate l'accesso con la password a quel conto è bloccato per 15 minuti. Cambiare la password scollega gli altri dispositivi e fa partire l'email di avviso.</li>
+<li><b>Sessioni e dispositivi collegati</b>: con "Resta collegato" la sessione dura 60 giorni dall'ultimo uso; senza, finisce alla chiusura del browser e comunque dopo 12 ore. Un accesso nuovo non chiude gli altri. Nel Profilo, "Dispositivi collegati" elenca le sessioni aperte con app, etichetta del browser e ultimo uso, e permette di scollegarle una per una o tutte insieme.</li>
+<li><b>Da un'app all'altra</b>: il passaggio tra iris e zeno usa un lasciapassare che vale una volta sola e per 30 secondi; ne nasce una sessione nuova per la stessa persona.</li>
+<li>Le app non usano cookie. Sul dispositivo salvano, nella memoria del browser, ciò che serve a funzionare: il gettone della sessione, il profilo, le preferenze, l'ultimo indirizzo email usato per entrare, una copia dei documenti aperti per lavorare anche senza rete.</li>
+<li>Con "Esci" il gettone e le copie dei documenti sul dispositivo vengono cancellati; restano le preferenze e l'ultimo indirizzo usato, per ritrovarlo nella schermata di accesso. Con "Esci da tutti i dispositivi" si chiudono tutte le sessioni.</li>
 </ol>
 
 <h2>5. Chi vede i dati</h2>
 <ol>
-<li><b>Altri utenti</b>: i collaboratori di un documento ne vedono il contenuto secondo il ruolo assegnato (Proprietario, Editor, Lettore), il nome e l'immagine degli altri collaboratori e chi è presente in quel momento. L'indirizzo email di un utente è visibile solo al proprietario dei documenti a cui partecipa e a chi lo ha già in rubrica.</li>
-<li><b>Fornitori che trattano dati per conto del titolare</b>: Cloudflare (server, database e contenuti dei documenti), Brevo (invio dell'email con il codice di accesso: riceve l'indirizzo del destinatario e il testo dell'email), GitHub Pages (distribuzione delle pagine delle app), Aruba (gestione del dominio).</li>
+<li><b>Collaboratori di un documento</b>: ne vedono il contenuto secondo il ruolo assegnato, il nome e l'immagine degli altri collaboratori e chi è presente in quel momento. I ruoli sono tre. L'<b>Admin</b> gestisce persone, ruoli, inviti, link e cestino; l'<b>Editor</b> modifica il contenuto e invita come Editor o Lettore; il <b>Lettore</b> legge, commenta ed esporta. Uno degli Admin è il <b>titolare</b>: all'inizio chi crea il documento, che conta sul suo spazio; solo lui lo elimina per sempre, cambia o toglie gli altri Admin e lo cede.</li>
+<li><b>Indirizzi email</b>: l'indirizzo di un utente lo vedono lui stesso, chi lo ha già in rubrica e gli Admin dei documenti a cui partecipa. Gli Admin vedono anche gli inviti in attesa con l'indirizzo invitato e il registro delle azioni di gestione; un Editor vede solo gli inviti mandati da lui. Editor e Lettori vedono degli altri solo nome e immagine.</li>
+<li><b>Chi legge con un link, senza conto</b>: ogni email d'invito contiene un link che apre subito il documento in sola lettura, e gli Admin possono creare altri link di lettura. Chiunque abbia uno di questi link, anche ricevuto per inoltro, vede il contenuto del documento con i suoi allegati e il nome e l'immagine dei collaboratori; non vede mai gli indirizzi email, i commenti, lo storico e le versioni, e non può modificare, commentare o esportare. Di chi legge così non si crea un conto e non si registra nulla oltre ai dati tecnici della connessione; sul suo dispositivo non resta copia del documento. Gli altri vedono solo quante persone stanno leggendo con il link, non chi sono. Il link non fa entrare in un conto: per collaborare l'invitato sceglie "Accedi per modificare" e riceve un codice all'indirizzo invitato. <b>Come si spegne</b>: un Admin spegne "Lettura con il link" nella finestra "Condividi" del documento; da quel momento tutti i link di lettura, compresi quelli delle email già mandate, smettono di valere per sempre e chi sta leggendo viene scollegato. Un singolo link si può anche revocare o creare con una scadenza.</li>
+<li><b>Master della piattaforma</b>: è la persona, o le poche persone, che <b>nautargo</b> incarica di gestire il servizio; il suo indirizzo è scritto nella configurazione del server e nessuna funzione dell'app può dare o togliere questo incarico. Dalla pagina "Gestione piattaforma" vede, di ogni documento, solo i dati di gestione: titolo, app, nome ed email del titolare, numero di persone, data dell'ultima modifica, se è nel cestino. Può vedere le persone di un documento con i loro indirizzi e i suoi inviti, cambiarne i ruoli, cederlo a un altro titolare, revocarne i link (di cui non vede l'indirizzo) ed eliminarlo per sempre se è nel cestino. Non vede il contenuto: per aprirlo deve aggiungersi al documento come collaboratore, e compare tra le persone come chiunque altro. Ogni sua azione, compresa l'aggiunta di sé, resta scritta nel registro del documento con il segno "master", visibile agli Admin di quel documento.</li>
+<li><b>Fornitori che trattano dati per conto del titolare</b>: Cloudflare (server, database e contenuti dei documenti), Brevo (invio delle email di servizio: riceve l'indirizzo del destinatario e il testo dell'email), GitHub Pages (distribuzione delle pagine delle app), Aruba (gestione del dominio).</li>
 </ol>
 <p>I dati non sono venduti né ceduti a terzi per loro finalità.</p>
 
@@ -54,21 +67,27 @@
 
 <h2>7. Per quanto tempo</h2>
 <ol>
-<li><b>Conto e contenuti</b>: finché il conto esiste. L'utente può eliminare un documento (cestino, poi eliminazione definitiva) e può eliminare il conto dal Profilo: con il conto si cancellano profilo, rubrica e tutti i documenti di cui è proprietario.</li>
-<li><b>Codici di accesso</b>: 10 minuti. <b>Sessioni</b>: 60 giorni dall'ultimo uso.</li>
+<li><b>Conto e contenuti</b>: finché il conto esiste. L'utente può eliminare un documento (cestino, poi eliminazione definitiva da parte del titolare) e può eliminare il conto dal Profilo: con il conto si cancellano profilo, password, sessioni, rubrica e partecipazioni. I documenti di cui è titolare passano all'Admin che ne fa parte da più tempo, se ce n'è uno; gli altri si cancellano con tutto il contenuto. Nei registri dei documenti di altri restano le righe delle azioni di gestione compiute, con il nome che l'utente aveva.</li>
+<li><b>Codici di accesso</b>: valgono 10 minuti; la riga che li riguarda, che non contiene l'indirizzo in chiaro ma la sua impronta, viene cancellata nel giro di poche ore. <b>Lasciapassare tra le app</b>: 30 secondi.</li>
+<li><b>Sessioni</b>: 60 giorni dall'ultimo uso con "Resta collegato", altrimenti 12 ore; quelle chiuse spariscono subito.</li>
+<li><b>Password errate</b>: il conto degli errori, legato all'impronta dell'indirizzo, resta un giorno.</li>
+<li><b>Inviti in attesa</b>: finché non vengono accettati o ritirati, o finché esiste il documento. La traccia degli invii, che serve al limite delle 24 ore e contiene solo un'impronta, resta 24 ore.</li>
+<li><b>Registro delle azioni di gestione</b>: le ultime 500 righe per documento, finché il documento esiste. Fa eccezione il documento eliminato per sempre dal master: il suo registro e il suo titolo restano 365 giorni, visibili solo al master.</li>
 <li><b>Storico delle modifiche delle board</b>: 90 giorni. <b>Versioni delle lavagne</b>: le ultime 30 salvate a mano e le ultime 30 automatiche.</li>
-<li><b>Indirizzi IP usati per i limiti</b>: fino al giorno successivo.</li>
+<li><b>Indirizzi IP e contatori usati per i limiti</b>: fino al giorno successivo.</li>
 </ol>
+<p>Una pulizia automatica, ogni ora, cancella dal database ciò che è scaduto.</p>
 
 <h2>8. Diritti dell'utente</h2>
 <ol>
 <li>L'utente ha diritto di accesso, rettifica, cancellazione, limitazione, portabilità dei dati e di opposizione ai trattamenti basati sul legittimo interesse.</li>
-<li>Questi diritti si esercitano direttamente dall'app: modifica del nome e dell'immagine nel Profilo; copia dei propri documenti con "Scarica backup" nelle Impostazioni; uscita da un documento condiviso; eliminazione definitiva dei documenti; eliminazione del conto.</li>
+<li>Questi diritti si esercitano direttamente dall'app: modifica del nome, dell'immagine e della password nel Profilo; elenco e chiusura dei dispositivi collegati; copia dei propri documenti con "Scarica backup" nelle Impostazioni; uscita da un documento condiviso; eliminazione definitiva dei documenti; eliminazione del conto.</li>
+<li>Chi ha ricevuto un invito senza avere un conto può chiedere a chi lo ha invitato, o a un Admin del documento, di ritirarlo: l'indirizzo esce così dagli inviti in attesa. Resta scritto nel registro delle azioni di gestione di quel documento, visibile ai suoi Admin, finché il documento esiste.</li>
 <li>L'utente può proporre reclamo al Garante per la protezione dei dati personali (<span class="mono">www.garanteprivacy.it</span>).</li>
 </ol>
 
 <h2>9. Sicurezza</h2>
-<p>Le comunicazioni sono cifrate (HTTPS). Di codici, link e sessioni si conserva solo l'impronta. Ogni operazione è controllata dal server in base al ruolo dell'utente sul documento. Sono previsti limiti contro i tentativi ripetuti di accesso.</p>
+<p>Le comunicazioni sono cifrate (HTTPS). Di password, codici, link delle email (di accesso e d'invito) e sessioni si conserva solo l'impronta; fanno eccezione i link creati dagli Admin, che gli Admin del documento devono poter rivedere e copiare. Ogni operazione è controllata dal server in base al ruolo dell'utente sul documento. Sono previsti limiti contro i tentativi ripetuti di accesso, il blocco temporaneo dopo le password errate e un tetto giornaliero alle email.</p>
 
 <h2>10. Modifiche</h2>
 <p>L'informativa può essere aggiornata; la versione in vigore è sempre raggiungibile dalla schermata di accesso e riporta la data dell'ultimo aggiornamento.</p>
