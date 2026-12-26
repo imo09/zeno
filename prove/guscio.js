@@ -1,7 +1,8 @@
 // prove/guscio.js - prove della dotazione comune (il guscio del nucleo): schermata di avvio, versione, ingranaggio, temi e contrasti
-// a schermo, larghezze 320/360/390, aiuto, avvisi, promemoria di backup, esito del salvataggio, avviso di versione nuova.
+// a schermo, larghezze 320/360/390, aiuto, avvisi, promemoria di backup, accesso con la password, dispositivi collegati, selettore
+// delle app e lasciapassare (in modalità prova), esito del salvataggio, avviso di versione nuova.
 // Uso: node prove/guscio.js  (dalla radice del repository; non serve un server). Non conosce l'app: vale per iris e per zeno.
-const fs = require('fs'), path = require('path'), http = require('http'), vm = require('vm');
+const fs = require('fs'), path = require('path'), http = require('http'), vm = require('vm'), crypto = require('crypto');
 const { chromium } = require('playwright'); const A = require('./aiuto.js');
 const falliti = [], errori = []; let n = 0;
 const SOLO = process.env.SOLO ? new RegExp(process.env.SOLO) : null; /* SOLO=avvio node prove/guscio.js: solo le prove con quel nome */
@@ -148,6 +149,12 @@ const controlla = (opz) => {
     const t = await s.locator('#toasts .toast').allInnerTexts(); uguali(t.length, 3, 'avvisi a schermo'); vero(/Con azione/.test(t[0]) && /Notizia 5/.test(t[2]), 'restano l\'azione e le notizie più recenti: ' + t.join('|'));
     await s.evaluate(() => document.querySelectorAll('#toasts .toast').forEach((x) => x.remove()));
   });
+  await prova('finestra di richiesta: Invio nel campo conferma e chiude, senza riaprirla dal pulsante che riprende il fuoco', async () => {
+    await s.evaluate(() => { window.__volte = 0; window.__valori = []; const b = document.createElement('button'); b.id = 'prova-chiedi'; b.textContent = 'Chiedi'; b.onclick = () => { window.__volte++; N.UI.chiedi('Nome della vista', 'Prima').then((v) => window.__valori.push(v)); }; document.querySelector('.home').prepend(b); });
+    await s.locator('#prova-chiedi').click(); await s.waitForSelector('.modale input'); await s.fill('.modale input', 'Seconda'); await s.locator('.modale input').press('Enter'); await s.waitForTimeout(400);
+    uguali(await s.evaluate(() => window.__volte + ' volte, valori ' + window.__valori.join()), '1 volte, valori Seconda', 'una sola finestra, con il valore scritto'); uguali(await s.locator('.modale').count(), 0, 'finestra chiusa'); uguali(await s.evaluate(() => document.activeElement.id), 'prova-chiedi', 'il fuoco torna dov\'era');
+    await s.evaluate(() => document.getElementById('prova-chiedi').remove());
+  });
   await prova('rubrica: eliminare non chiede conferma e si annulla dall\'avviso', async () => {
     await s.evaluate(() => N.Shell.rubrica()); await s.waitForSelector('.modale #rlist .prow'); const prima = await s.locator('#rlist .prow').count(), nome = await s.locator('#rlist .prow b').first().innerText();
     await s.locator('#rlist [data-del]').first().click(); await attendi(async () => (await s.locator('#rlist .prow').count()) === prima - 1, 'contatto tolto'); uguali(await s.locator('.mfondo').count(), 1, 'nessuna finestra di conferma');
@@ -183,12 +190,297 @@ const controlla = (opz) => {
   });
   await ctx.close();
 
+
+  console.log('Accesso con la password');
+  const PW = 'Tre parole a caso', PW2 = 'un\'altra password, più lunga', PW3 = 'la terza è quella buona', EM = 'anna@esempio.it', ALTRA = APP.id === 'iris' ? 'zeno' : 'iris';
+  const ca = await nuovo(); let a = await apri(ca);
+  /* accesso con il codice (in prova compare a schermo). Un conto senza password trova poi il passo "Imposta una password": qui lo si rimanda, a meno che la prova non voglia fermarsi lì */
+  const conCodice = async (p, email, nome, alPasso) => { await p.waitForSelector('.acard'); await p.fill('[name=email]', email); await p.getByRole('button', { name: 'Ricevi il codice' }).click(); await p.getByRole('button', { name: 'Inserisci il codice' }).click(); if (nome) { await p.waitForSelector('.modale input'); await p.fill('.modale input', nome); await p.getByRole('button', { name: 'Salva' }).click(); } await p.waitForSelector('.home, .acard [data-dopo]'); if (alPasso) return; if (await p.locator('.acard [data-dopo]').count()) await p.getByRole('button', { name: 'Più tardi' }).click(); await p.waitForSelector('.home'); };
+  const conPassword = async (p, email, pw) => { await p.fill('[name=email]', email); await p.fill('[name=password]', pw); await p.getByRole('button', { name: 'Accedi' }).click(); };
+  const risposta = (p) => attendi(async () => (await p.locator('.acard .aerr').count()) === 1 && await p.getByRole('button', { name: 'Accedi' }).isEnabled(), 'risposta all\'accesso', 8000);
+  const esci = async (p) => { await p.locator('.me').click(); await p.locator('.pop .menu button', { hasText: 'Cambia utente (prova)' }).click(); await p.waitForSelector('.acard'); };
+  const avviso = (p, testo) => p.locator('#toasts .toast', { hasText: testo }).first().waitFor({ timeout: 8000 });
+  /* il pulsante mostra il lavoro in corso: lo si osserva dentro la pagina, perché la derivazione può durare poco */
+  const osserva = (p, sel) => p.evaluate((q) => { window.__occupato = false; new MutationObserver(() => { const b = document.querySelector(q); if (b && b.disabled && b.getAttribute('aria-busy') === 'true' && b.querySelector('.giro')) window.__occupato = true; }).observe(document.body, { subtree: true, attributes: true, childList: true }); }, sel);
+  await prova('schermata unica: email, password, "Resta collegato", codice via email e un pulsante per ruolo; campi pronti per i gestori di password', async () => {
+    await a.waitForSelector('.acard'); uguali(await a.locator('.acard form').count(), 1, 'un solo modulo');
+    uguali(await a.getByLabel('Email').getAttribute('autocomplete'), 'username', 'email'); uguali(await a.getByLabel('Password', { exact: true }).getAttribute('autocomplete'), 'current-password', 'password');
+    uguali(await a.getByLabel('Resta collegato').isChecked(), true, '"Resta collegato" acceso in partenza');
+    vero(await a.getByRole('button', { name: 'Accedi' }).isVisible() && await a.getByRole('button', { name: 'Ricevi il codice' }).isVisible(), 'pulsanti'); vero(/Entra con un codice via email/.test(await a.locator('.acard').innerText()), 'codice via email');
+    uguali(await a.locator('.pruolo').count(), await a.evaluate(() => (N.Shell.cfg.profiliProva || []).length), 'un pulsante per ruolo');
+    await a.fill('[name=password]', 'segreta'); const occhio = a.locator('.acard [data-occhio]'); uguali(await occhio.getAttribute('aria-pressed'), 'false', 'nascosta in partenza');
+    await occhio.click(); uguali(await a.locator('[name=password]').getAttribute('type'), 'text', 'mostrata'); uguali(await occhio.getAttribute('aria-label'), 'Nascondi la password', 'nome del pulsante'); uguali(await a.evaluate(() => document.activeElement.name), 'password', 'il fuoco resta nel campo');
+    await occhio.click(); uguali(await a.locator('[name=password]').getAttribute('type'), 'password', 'di nuovo nascosta');
+    /* senza password lo dice e indica il codice; l'errore è legato al campo e sparisce scrivendo */
+    await a.fill('[name=email]', 'chi@esempio.it'); await a.fill('[name=password]', ''); await a.locator('[name=password]').press('Enter'); await a.waitForSelector('.aerr'); vero(/Scrivi la password, oppure entra con un codice/.test(await a.locator('.aerr').innerText()), 'messaggio');
+    uguali(await a.locator('[name=password]').getAttribute('aria-invalid'), 'true', 'campo segnato'); vero((await a.locator('[name=password]').getAttribute('aria-describedby') || '').includes(await a.locator('.aerr').getAttribute('id')), 'errore legato al campo'); uguali(await a.locator('.aerr').getAttribute('role'), 'alert', 'errore annunciato');
+    await a.locator('[name=password]').pressSequentially('x'); uguali(await a.locator('.aerr').count(), 0, 'l\'errore va via scrivendo'); uguali(await a.locator('[name=password]').getAttribute('aria-invalid'), null, 'campo non più segnato');
+  });
+  await prova('la chiave si deriva nel browser come da contratto (PBKDF2-SHA-256, 600.000 giri, sale dall\'email normalizzata) e la regola è da 8 a 200 caratteri', async () => {
+    uguali(await a.evaluate(() => N.D.accesso.chiave('  Anna@Esempio.IT ', 'Tre parole a caso')), crypto.pbkdf2Sync(PW, 'nucleo-nautargo:' + EM, 600000, 32, 'sha256').toString('hex'), 'chiave');
+    uguali((await a.evaluate(() => [7, 8, 200, 201].map((n) => (N.D.accesso.regola('x'.repeat(n)) ? 'no' : 'sì')))).join(), 'no,sì,sì,no', 'regola');
+  });
+  await prova('password errata o conto inesistente: un solo messaggio, con il lavoro in corso a vista', async () => {
+    await osserva(a, '.acard [data-entra]'); await conPassword(a, 'nessuno@esempio.it', 'una password qualsiasi'); await risposta(a); uguali(await a.locator('.aerr').innerText(), 'Email o password non corretti', 'messaggio'); uguali(await a.evaluate(() => window.__occupato), true, 'pulsante in attesa durante la verifica');
+  });
+  await prova('primo accesso con il codice: dopo il nome viene il passo "Imposta una password"; "Più tardi" avvisa, fa proseguire e lascia il promemoria nel menu', async () => {
+    await conCodice(a, EM, 'Anna Prova', true); await a.waitForSelector('.acard .apasso'); uguali(await a.locator('.home').count(), 0, 'il passo viene prima della pagina iniziale'); vero(/^Imposta una password/.test(await a.locator('.acard .apasso').innerText()), 'titolo del passo');
+    uguali(await a.evaluate(() => document.activeElement.name), 'nuova', 'il fuoco è nel primo campo'); uguali(await a.locator('.acard [name=attuale]').count(), 0, 'nessuna password attuale da chiedere'); uguali((await a.evaluate(controlla, { contrasti: true })).join('; '), '', 'controlli sul passo');
+    await a.getByRole('button', { name: 'Più tardi' }).click(); await avviso(a, 'Finché non la imposti entri con un codice via email'); await a.waitForSelector('.home'); uguali(await a.evaluate(() => N.Shell.utente.haPassword), false, 'conto senza password');
+    uguali(await a.evaluate(() => N.Shell.nome(N.Shell.utente.id) + '|' + N.Shell.profiloDi(N.Shell.utente.id).nome), 'Anna Prova|Anna Prova', 'il nome appena scelto vale subito tra le persone');
+    uguali(await a.locator('.me.punto').count(), 1, 'segno sul menu del profilo'); vero(/password/.test(await a.locator('.me').getAttribute('aria-label')), 'il promemoria ha anche un nome');
+    await a.reload(); await a.waitForSelector('.home'); uguali(await a.locator('.acard').count(), 0, 'ricaricando il passo non torna'); uguali(await a.locator('.me.punto').count(), 1, 'il promemoria resta');
+    await a.locator('.me').click(); await a.waitForSelector('.pop .menu'); uguali(await a.locator('.pop .menu button.punto', { hasText: 'Imposta una password' }).count(), 1, 'voce del promemoria');
+    /* dalla voce si apre la finestra; anche lì "Più tardi" chiude dicendolo */
+    await a.locator('.pop .menu button', { hasText: 'Imposta una password' }).click(); await a.waitForSelector('.modale [name=nuova]'); await a.evaluate(() => document.querySelectorAll('#toasts .toast').forEach((x) => x.remove()));
+    await a.locator('.modale button', { hasText: 'Più tardi' }).click(); await avviso(a, 'Finché non la imposti'); await a.waitForSelector('.modale', { state: 'detached' }); uguali(await a.locator('.me.punto').count(), 1, 'promemoria ancora lì');
+    /* scelto "Più tardi", su questo dispositivo un altro accesso con il codice non ripropone il passo: basta il promemoria */
+    await esci(a); await conCodice(a, EM, null, true); await a.waitForSelector('.home'); uguali(await a.locator('.acard').count(), 0, 'nessun passo dopo "Più tardi"'); uguali(await a.locator('.me.punto').count(), 1, 'promemoria');
+  });
+  await prova('pagina iniziale vuota: se l\'app dichiara un benvenuto (cfg.benvenuto) il nucleo non disegna le sezioni vuote', async () => {
+    await a.evaluate(() => document.querySelectorAll('#toasts .toast').forEach((x) => x.remove())); const era = await a.evaluate(() => N.Shell.cfg.benvenuto), sezioni = async (b) => { await a.evaluate((x) => { N.Shell.cfg.benvenuto = x; return N.Shell.disegna(); }, b); await a.waitForSelector('.home'); return (await a.locator('.home > section').count()) + ' sezioni, vuota ' + (await a.locator('.home.vuota').count()); };
+    uguali(await sezioni(false), '2 sezioni, vuota 1', 'senza benvenuto dichiarato resta come sempre'); vero(/Condivise con te/.test(await a.locator('.home').innerText()), 'sezioni vuote a vista');
+    uguali(await sezioni(true), '0 sezioni, vuota 1', 'con il benvenuto le sezioni vuote non si disegnano'); uguali(await a.locator('.home #intro-home').count(), 1, 'resta il posto per il benvenuto dell\'app'); uguali((await a.evaluate(controlla, { contrasti: true })).join('; '), '', 'controlli');
+    /* con un documento, anche solo condiviso, le sezioni tornano */
+    const id = await a.evaluate(() => N.D.documenti.crea(N.Shell.cfg.app, 'Prova benvenuto').then((d) => d.id)); uguali(await sezioni(true), '2 sezioni, vuota 0', 'con un documento'); await a.evaluate((d) => N.D.documenti.elimina(d), id);
+    uguali(await sezioni(true), '0 sezioni, vuota 1', 'un documento nel cestino non conta'); uguali(await a.locator('.home .cest').count(), 1, 'il cestino resta'); await a.evaluate((d) => N.D.documenti.distruggi(d), id); await sezioni(era);
+  });
+  await prova('su un dispositivo nuovo il passo torna a ogni accesso con il codice finché la password manca; impostarla: regola, conferma, attesa durante la derivazione, poi il promemoria sparisce', async () => {
+    await a.evaluate(() => localStorage.removeItem('np:pwdopo:' + N.Shell.utente.id)); await esci(a); await conCodice(a, EM, null, true); await a.waitForSelector('.acard [name=nuova]');
+    uguali(await a.locator('.acard [name=nuova]').getAttribute('autocomplete'), 'new-password', 'password nuova'); uguali(await a.locator('.acard [name=conferma]').getAttribute('autocomplete'), 'new-password', 'conferma');
+    uguali(await a.locator('.acard [name=username]').inputValue(), EM, 'email per il gestore di password'); uguali(await a.locator('.acard [name=attuale]').count(), 0, 'nessuna password attuale da chiedere'); vero(/Da 8 a 200 caratteri/.test(await a.locator('.acard .regola').innerText()), 'regola a vista');
+    await a.fill('.acard [name=nuova]', 'corta'); await a.locator('.acard [data-ok]').click(); vero(/almeno 8 caratteri/.test(await a.locator('.acard .aerr').innerText()), 'troppo corta'); uguali(await a.locator('.acard .regola.ok').count(), 0, 'regola non soddisfatta');
+    await a.fill('.acard [name=nuova]', 'x'.repeat(201)); await a.locator('.acard [data-ok]').click(); vero(/al massimo 200 caratteri/.test(await a.locator('.acard .aerr').innerText()), 'troppo lunga');
+    await a.fill('.acard [name=nuova]', PW); uguali(await a.locator('.acard .regola.ok').count(), 1, 'regola soddisfatta'); await a.fill('.acard [name=conferma]', PW + '!'); await a.locator('.acard [name=conferma]').press('Enter'); vero(/non coincidono/.test(await a.locator('.acard .aerr').innerText()), 'conferma diversa');
+    uguali(await a.locator('.acard .aerr').count(), 1, 'un errore alla volta'); await osserva(a, '.acard [data-ok]'); await a.fill('.acard [name=conferma]', PW); await a.locator('.acard [data-ok]').click(); await avviso(a, 'Password impostata');
+    uguali(await a.evaluate(() => window.__occupato), true, 'attesa a vista'); await a.waitForSelector('.home'); uguali(await a.locator('.me.punto').count(), 0, 'promemoria tolto'); uguali(await a.evaluate(() => N.Shell.utente.haPassword), true, 'profilo aggiornato');
+    await a.reload(); await a.waitForSelector('.home'); uguali(await a.evaluate(() => N.Shell.utente.haPassword), true, 'resta dopo il ricaricamento'); uguali(await a.locator('.me.punto').count(), 0, 'nessun promemoria');
+    /* della password non resta nulla di leggibile: solo un'impronta con il suo sale */
+    const t = await a.evaluate(() => N.D._tab('password')); vero(!JSON.stringify(t).includes(PW) && /^[0-9a-f]{64}$/.test(t[EM].impronta) && t[EM].impronta !== crypto.pbkdf2Sync(PW, 'nucleo-nautargo:' + EM, 600000, 32, 'sha256').toString('hex'), 'impronta');
+  });
+  await prova('accesso con email e password; "Resta collegato" acceso: la sessione resta sul dispositivo e vale per una scheda nuova', async () => {
+    await esci(a); uguali(await a.inputValue('[name=email]'), EM, 'ultima email ricordata'); await a.fill('[name=password]', PW); await a.locator('[name=password]').press('Enter'); await a.waitForSelector('.home'); uguali(await a.evaluate(() => N.Shell.utente.email), EM, 'utente');
+    vero(await a.evaluate(() => !!localStorage.getItem('np:sessione-prova') && !sessionStorage.getItem('np:sessione')), 'sessione sul dispositivo'); uguali(await a.evaluate(() => N.D.accesso.sessioni().then((l) => l.length + ':' + l[0].questa + ':' + l[0].persistente)), '1:true:true', 'sessione persistente');
+    const p2 = await apri(ca); await p2.waitForSelector('.home'); uguali(await p2.evaluate(() => N.Shell.utente.email), EM, 'la scheda nuova è già dentro');
+    /* uscendo da una scheda la sessione si chiude: cade anche nell'altra, che lo dice */
+    await esci(p2); await avviso(a, 'Sessione chiusa'); await a.waitForSelector('.acard'); await p2.close();
+  });
+  await prova('"Resta collegato" spento: sessione breve, che passa alle schede aperte e finisce con la chiusura del browser o alla scadenza', async () => {
+    await a.getByLabel('Resta collegato').uncheck(); await conPassword(a, EM, PW); await a.waitForSelector('.home');
+    vero(await a.evaluate(() => !localStorage.getItem('np:sessione-prova') && !!sessionStorage.getItem('np:sessione')), 'sessione solo nella scheda'); uguali(await a.evaluate(() => N.D.accesso.sessioni().then((l) => l.find((x) => x.questa).persistente)), false, 'sessione breve');
+    let p2 = await apri(ca); await p2.waitForSelector('.home'); uguali(await p2.evaluate(() => N.Shell.utente.email), EM, 'la scheda nuova la riceve da quella aperta'); uguali(await p2.evaluate(() => N.D.accesso.sessioni().then((l) => l.length)), 1, 'è la stessa sessione');
+    await a.close(); await p2.reload(); await p2.waitForSelector('.home'); /* chiusa la prima scheda, la sessione vive nella seconda */
+    /* chiuse tutte le schede (il browser) la sessione breve non c'è più; la scelta di "Resta collegato" è ricordata */
+    await p2.close(); a = await apri(ca); await a.waitForSelector('.acard'); uguali(await a.getByLabel('Resta collegato').isChecked(), false, 'scelta ricordata');
+    /* scadenza: passate le ore previste la sessione non vale più */
+    await conPassword(a, EM, PW); await a.waitForSelector('.home'); uguali(await a.evaluate(() => { const s = JSON.parse(sessionStorage.getItem('np:sessione')), ore = (s.scade - Date.now()) / 3600000; return ore > 11.9 && ore <= 12; }), true, 'dura al massimo 12 ore');
+    await a.evaluate(() => N.D._mutaTab('sessioni', (t) => { Object.values(t).forEach((x) => { if (x.utente === N.Shell.utente.id) x.scade = Date.now() - 1000; }); })); await a.reload(); await a.waitForSelector('.acard');
+    /* gli utenti di esempio restano nella loro scheda: due schede possono avere utenti diversi */
+    await a.getByRole('button', { name: /Proprietario/ }).first().click(); await a.waitForSelector('.home'); p2 = await apri(ca); await p2.waitForSelector('.acard'); await p2.close(); await esci(a);
+  });
+  await prova('dopo 5 password errate la password resta bloccata 15 minuti, anche per un indirizzo senza conto; il codice via email funziona sempre', async () => {
+    await a.getByLabel('Resta collegato').check();
+    for (let i = 1; i <= 5; i++) { await conPassword(a, EM, 'sbagliata ' + i); await risposta(a); const t = await a.locator('.aerr').innerText(); if (i < 5) uguali(t, 'Email o password non corretti', 'errore ' + i); else vero(/^Troppi tentativi: la password resta bloccata per 15 minuti/.test(t) && /codice via email/.test(t), 'blocco al quinto errore: ' + t); }
+    await conPassword(a, EM, PW); await risposta(a); vero(/bloccata per 15 minuti/.test(await a.locator('.aerr').innerText()), 'bloccata anche con la password giusta');
+    uguali(await a.evaluate(async () => { const out = []; for (let i = 0; i < 6; i++) { try { await N.D.accesso.entra('fantasma@esempio.it', 'ab'.repeat(32), true); out.push('dentro'); } catch (e) { out.push(e.codice + (e.attesa ? ':' + (e.attesa > 890 && e.attesa <= 900) : '')); } } return out.join(); }), 'credenziali,credenziali,credenziali,credenziali,attesa:true,attesa:true', 'stesso comportamento per un indirizzo senza conto');
+    await a.getByRole('button', { name: 'Ricevi il codice' }).click(); await a.getByRole('button', { name: 'Inserisci il codice' }).click(); await a.waitForSelector('.home'); uguali(await a.evaluate(() => N.Shell.utente.email), EM, 'dentro con il codice durante il blocco');
+    /* finito il blocco la password vale di nuovo */
+    await a.evaluate((e) => N.D._mutaTab('password', (t) => { t[e].blocco = Date.now() - 1; }), EM); await esci(a); await conPassword(a, EM, PW); await a.waitForSelector('.home');
+  });
+
+  console.log('Profilo: password e dispositivi collegati');
+  const profilo = async (p, sezione) => { await p.evaluate((x) => N.Shell.profilo(x), sezione); await p.waitForSelector('.modale [data-s=' + sezione + '][open]'); };
+  await prova('password dal Profilo: serve quella attuale; cambiarla scollega gli altri dispositivi', async () => {
+    /* una seconda sessione dello stesso conto, in un'altra scheda */
+    const p2 = await apri(ca); await p2.waitForSelector('.home'); await p2.evaluate(async ([e, pw]) => { await N.D.accesso.entra(e, await N.D.accesso.chiave(e, pw), false); }, [EM, PW]); uguali(await a.evaluate(() => N.D.accesso.sessioni().then((l) => l.length)), 2, 'due sessioni');
+    await profilo(a, 'password'); uguali(await a.locator('[data-r=password]').innerText(), 'impostata', 'riassunto'); uguali(await a.locator('.modale [name=attuale]').getAttribute('autocomplete'), 'current-password', 'password attuale');
+    await a.fill('.modale [name=nuova]', PW2); await a.fill('.modale [name=conferma]', PW2); await a.locator('.modale [data-ok]').click(); vero(/Scrivi la password attuale/.test(await a.locator('.modale .aerr').innerText()), 'attuale mancante');
+    await a.fill('.modale [name=attuale]', 'non è questa'); await a.locator('.modale [data-ok]').click(); await a.locator('.modale .aerr').waitFor({ timeout: 8000 }); uguali(await a.locator('.modale .aerr').innerText(), 'La password attuale non è corretta', 'attuale errata');
+    await a.fill('.modale [name=attuale]', PW); await a.locator('.modale [data-ok]').click(); await avviso(a, 'Password cambiata: gli altri dispositivi dovranno entrare di nuovo');
+    await avviso(p2, 'Sessione chiusa'); await p2.waitForSelector('.acard'); await p2.close(); uguali(await a.evaluate(() => N.D.accesso.sessioni().then((l) => l.length)), 1, 'resta solo questa sessione'); await chiudi(a);
+    await esci(a); await conPassword(a, EM, PW); await risposta(a); uguali(await a.locator('.aerr').innerText(), 'Email o password non corretti', 'la vecchia non vale più'); await conPassword(a, EM, PW2); await a.waitForSelector('.home');
+  });
+  await prova('dopo un accesso con il codice, per 10 minuti la password si cambia senza quella attuale; poi il server la chiede e il modulo la aggiunge', async () => {
+    await esci(a); await a.getByRole('button', { name: 'Ricevi il codice' }).click(); await a.getByRole('button', { name: 'Inserisci il codice' }).click(); await a.waitForSelector('.home');
+    await profilo(a, 'password'); uguali(await a.locator('.modale [name=attuale]').count(), 0, 'nessuna password attuale'); vero(/Sei entrato da poco con il codice: ancora per 10 minuti/.test(await a.locator('.modale .fpw .nota').innerText()), 'spiegazione');
+    await a.fill('.modale [name=nuova]', PW3); await a.fill('.modale [name=conferma]', PW3); await a.locator('.modale [data-ok]').click(); await avviso(a, 'Password cambiata'); await attendi(async () => (await a.locator('.modale [name=nuova]').inputValue()) === '', 'modulo pronto per un altro cambio');
+    /* passati i 10 minuti il modulo ancora aperto non lo sa: il server rifiuta e il campo compare, senza perdere ciò che è scritto */
+    await a.evaluate(() => N.D._mutaTab('sessioni', (t) => { Object.values(t).forEach((x) => { if (x.daCodice) x.daCodice = Date.now() - 11 * 60000; }); }));
+    await a.fill('.modale [name=nuova]', PW); await a.fill('.modale [name=conferma]', PW); await a.locator('.modale [data-ok]').click(); await a.waitForSelector('.modale [name=attuale]'); uguali(await a.locator('.modale .aerr').innerText(), 'Scrivi la password attuale', 'il server la chiede');
+    uguali(await a.locator('.modale [name=nuova]').inputValue() + '|' + await a.locator('.modale [name=conferma]').inputValue(), PW + '|' + PW, 'ciò che era scritto resta'); await a.fill('.modale [name=attuale]', PW3); await a.locator('.modale [data-ok]').click(); await avviso(a, 'Password cambiata');
+    await chiudi(a); await profilo(a, 'password'); uguali(await a.locator('.modale [name=attuale]').count(), 1, 'ora il modulo chiede quella attuale'); await chiudi(a);
+  });
+  await prova('dispositivi collegati: app, etichetta, ultimo uso, "questo dispositivo"; scollegarne uno; "Esci dagli altri"', async () => {
+    await esci(a); await a.getByRole('button', { name: /Proprietario/ }).first().click(); await a.waitForSelector('.home'); uguali(await a.locator('.me.punto').count(), 0, 'gli utenti di esempio non vengono sollecitati');
+    await profilo(a, 'dispositivi'); await attendi(async () => (await a.locator('#disp .prow').count()) === 3, 'tre dispositivi'); const righe = (await a.locator('#disp .prow').allInnerTexts()).map((t) => t.replace(/\s+/g, ' '));
+    vero(/questo dispositivo/.test(righe[0]) && new RegExp('\\b' + APP.id + ' - ultimo uso adesso').test(righe[0]) && /^\w+ su \w+/.test(righe[0]), 'questo dispositivo per primo: ' + righe[0]);
+    vero(/^Safari su iPhone zeno - ultimo uso 3 h fa/.test(righe[1]) && /^Firefox su Windows iris - ultimo uso 2 g fa/.test(righe[2]), 'gli altri dal più recente: ' + righe.slice(1).join(' | '));
+    uguali(await a.locator('#disp .prow').first().locator('button').count(), 0, 'questo dispositivo non si scollega da qui'); uguali(await a.locator('[data-r=dispositivi]').innerText(), '3 dispositivi', 'riassunto');
+    await a.getByRole('button', { name: 'Scollega Safari su iPhone' }).click(); await avviso(a, 'Scollegato: Safari su iPhone'); await attendi(async () => (await a.locator('#disp .prow').count()) === 2, 'uno in meno');
+    /* un accesso nuovo compare da solo nell'elenco; "Esci dagli altri" chiede conferma, li chiude, e l'altra scheda torna all'accesso */
+    const p2 = await apri(ca); await p2.waitForSelector('.acard'); await p2.getByRole('button', { name: /Proprietario/ }).first().click(); await p2.waitForSelector('.home'); await attendi(async () => (await a.locator('#disp .prow').count()) === 3, 'accesso nuovo in elenco');
+    await a.locator('.modale [data-c=altri]').click(); await a.locator('.modale [data-si]', { hasText: 'Esci dagli altri' }).click(); await avviso(a, '2 dispositivi scollegati'); await attendi(async () => (await a.locator('#disp .prow').count()) === 1, 'resta solo questo');
+    uguali(await a.locator('[data-r=dispositivi]').innerText(), 'solo questo', 'riassunto dopo'); uguali(await a.locator('.modale [data-c=altri]').isDisabled(), true, '"Esci dagli altri" spento');
+    await avviso(p2, 'Sessione chiusa'); await p2.waitForSelector('.acard'); await p2.close(); await chiudi(a);
+  });
+  await prova('etichetta del dispositivo e voci dell\'elenco: validate all\'ingresso, anche se arrivano dal server', async () => {
+    const r = await a.evaluate(() => N.D.accesso._voci([{ id: 'a', app: 'zeno', etichetta: '<b>x</b>', creata: 1700000000000, ultimoUso: '2026-01-02T10:00:00.000Z', questa: 1, persistente: true }, { id: 'b', app: 'altro', etichetta: 'y'.repeat(200), ultimoUso: 'ieri' }, { app: 'iris' }, null, 'x']));
+    uguali(JSON.stringify(r), JSON.stringify([{ id: 'a', app: 'zeno', etichetta: '<b>x</b>', creata: '2023-11-14T22:13:20.000Z', ultimoUso: '2026-01-02T10:00:00.000Z', questa: false, persistente: true }, { id: 'b', app: '', etichetta: 'y'.repeat(80), creata: null, ultimoUso: null, questa: false, persistente: false }]), 'voci');
+  });
+
+  console.log('Selettore delle app e lasciapassare');
+  const terza = (p, accesa) => p.evaluate((si) => { N.CONFIG.selettore.find((x) => x.id === 'insieme').spenta = !si; N.Shell.barra(); }, accesa);
+  await prova('selettore "iris | zeno" nella barra: segna l\'app in uso, porta all\'altra; pronto per la terza posizione', async () => {
+    uguali((await a.locator('#selapp a').allInnerTexts()).join('|'), 'iris|zeno', 'posizioni'); uguali(await a.locator('#selapp a[aria-current=page]').innerText(), APP.id, 'app in uso'); uguali(await a.locator('#selapp a[aria-current=page]').getAttribute('href'), '#/', 'l\'app in uso porta alla pagina iniziale');
+    uguali(await a.locator('#selapp a', { hasText: ALTRA }).getAttribute('href'), 'https://' + ALTRA + '.nautargo.com/', 'indirizzo dell\'altra app'); uguali((await a.evaluate(controlla, { contrasti: true })).join('; '), '', 'controlli sulla barra');
+    await terza(a, true); uguali((await a.locator('#selapp a').allInnerTexts()).join('|'), 'iris|zeno|iris + zeno', 'tre posizioni'); vero(await a.locator('#selapp a').last().isVisible(), 'terza posizione a vista'); uguali((await a.evaluate(controlla, { contrasti: true })).join('; '), '', 'controlli con tre posizioni'); await terza(a, false);
+    /* in modalità prova il selettore porta semplicemente all'altra app; l'indirizzo qui è sostituito in locale, come per np:api */
+    const c2 = await nuovo(); await c2.addInitScript((k) => { try { localStorage.setItem('np:app:' + k, 'http://localhost:8123/altra-app/'); } catch (e) { /* */ } }, ALTRA); await c2.route('**/altra-app/**', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<title>altra app</title>' }));
+    let p = await entra(c2); uguali(await p.locator('#selapp a', { hasText: ALTRA }).getAttribute('href'), 'http://localhost:8123/altra-app/', 'indirizzo sostituito'); await p.locator('#selapp a', { hasText: ALTRA }).click(); await p.waitForURL('http://localhost:8123/altra-app/'); await p.close();
+    /* con il server: prima il lasciapassare per l'app di arrivo, poi l'indirizzo con il gettone (qui il server è finto) */
+    p = await entra(c2); await p.evaluate(() => { N.D.modo = 'nuvola'; N.D.accesso.lasciapassare = async (app) => { sessionStorage.setItem('prova:verso', app); return { gettone: 'gettone-di-prova-0123456789' }; }; });
+    await p.locator('#selapp a', { hasText: ALTRA }).click(); await p.waitForURL('http://localhost:8123/altra-app/#/passa/gettone-di-prova-0123456789'); await p.goBack(); await p.waitForSelector('.home, .acard'); uguali(await p.evaluate(() => sessionStorage.getItem('prova:verso')), ALTRA, 'lasciapassare chiesto per l\'app di arrivo'); await c2.close();
+  });
+  await prova('selettore su telefono: nessuno scorrimento laterale; dentro un documento, o con tre posizioni, passa nel menu del profilo', async () => {
+    for (const W of [320, 360]) {
+      const c = await nuovo({ viewport: { width: W, height: 640 }, hasTouch: true, isMobile: true }), p = await entra(c), voci = async () => { await p.locator('.me').click(); await p.waitForSelector('.pop .menu'); const v = (await p.locator('.pop .menu button', { hasText: 'Vai a ' }).allInnerTexts()).map((t) => t.trim()).join('|'), g = (await p.evaluate(controlla, { contrasti: true })).join('; '); await p.keyboard.press('Escape'); return v + (g ? ' - ' + g : ''); };
+      vero(await p.locator('#selapp').isVisible(), W + ': selettore a vista nella pagina iniziale'); uguali((await p.evaluate(controlla, { contrasti: true })).join('; '), '', W + ': controlli'); uguali(await voci(), '', W + ': nel menu non serve');
+      await terza(p, true); vero(!(await p.locator('#selapp').isVisible()), W + ': con tre posizioni lascia il posto'); uguali((await p.evaluate(controlla, { contrasti: true })).join('; '), '', W + ': controlli con tre posizioni'); uguali(await voci(), 'Vai a ' + ALTRA + '|Vai a iris + zeno', W + ': voci nel menu'); await terza(p, false);
+      await p.locator('.dcard').first().click(); await p.waitForFunction(() => window.N.Shell.vista, null, { timeout: 20000 }); await p.waitForTimeout(400); vero(!(await p.locator('#selapp').isVisible()), W + ': nel documento lascia il posto al titolo'); uguali(await voci(), 'Vai a ' + ALTRA, W + ': voce nel menu, dentro il documento'); await c.close();
+    }
+  });
+  await prova('lasciapassare: #/passa/<gettone> fa entrare la stessa persona, toglie subito il gettone dall\'indirizzo e vale una volta sola', async () => {
+    const passa = (app) => a.evaluate((x) => N.D.accesso.lasciapassare(x).then((r) => r.gettone), app), arriva = async (g) => { const p = await A.pagina(ca, errori); await p.goto(A.URL + '#/passa/' + g); await p.waitForSelector('.home, .acard'); return p; };
+    const g = await passa(APP.id), prima = await a.evaluate(() => N.D.accesso.sessioni().then((l) => l.length)); vero(/^[a-z0-9]{40}$/.test(g), 'gettone');
+    let p = await arriva(g); await p.waitForSelector('.home'); uguali(await p.evaluate(() => location.hash), '#/', 'gettone tolto dall\'indirizzo'); uguali(await p.evaluate(() => N.Shell.utente.id), await a.evaluate(() => N.Shell.utente.id), 'stessa persona');
+    const mia = await p.evaluate(() => N.D.accesso.sessioni().then((l) => ({ n: l.length, q: l.find((x) => x.questa) }))); uguali(mia.n, prima + 1, 'sessione nuova'); uguali(mia.q.app + ':' + mia.q.persistente, APP.id + ':false', 'app di arrivo e durata della sessione di partenza'); await p.close();
+    /* già usato: la schermata di accesso normale, con una riga che lo spiega */
+    p = await arriva(g); await p.waitForSelector('.acard'); uguali(await p.evaluate(() => location.hash), '#/', 'indirizzo pulito anche se non vale'); vero(/Il passaggio dall'altra app non è più valido/.test(await p.locator('#passo .nota').innerText()), 'spiegazione'); vero(await p.locator('[name=email]').isVisible() && await p.locator('[name=password]').isVisible(), 'schermata di accesso normale'); await p.close();
+    /* chiesto per un'altra app, scaduto, senza forma */
+    p = await arriva(await passa(ALTRA)); await p.waitForSelector('.acard'); await p.close();
+    const g3 = await passa(APP.id); await a.evaluate((x) => N.D._mutaTab('lasciapassare', (t) => { t[x].scade = Date.now() - 1; }), g3); p = await arriva(g3); await p.waitForSelector('.acard'); await p.close();
+    p = await arriva('%3Cb%3E'); await p.waitForSelector('.acard'); uguali(await p.evaluate(() => location.hash), '#/', 'indirizzo pulito'); await p.close();
+    /* dove si è già dentro come la stessa persona resta la sessione che c'è */
+    const g4 = await passa(APP.id), n = await a.evaluate(() => N.D.accesso.sessioni().then((l) => l.length)); await a.evaluate((x) => { location.hash = '#/passa/' + x; }, g4); await attendi(() => a.evaluate(() => location.hash === '#/'), 'gettone tolto'); await a.waitForSelector('.home');
+    uguali(await a.evaluate(() => N.D.accesso.sessioni().then((l) => l.length)), n, 'nessuna sessione in più'); uguali(await a.evaluate((x) => N.D._tab('lasciapassare').then((t) => !!t[x]), g4), false, 'gettone consumato');
+  });
+  await prova('lasciapassare di un\'altra persona: la sessione che c\'è non si sostituisce in silenzio, si chiede conferma dicendo chi c\'è e chi arriva', async () => {
+    const passa = () => a.evaluate((x) => N.D.accesso.lasciapassare(x).then((r) => r.gettone), APP.id), chi = (p) => p.evaluate(() => N.Shell.utente.id);
+    const p = await apri(ca); await p.waitForSelector('.acard'); await p.getByRole('button', { name: /Editor/ }).first().click(); await p.waitForSelector('.home'); const io = await chi(p), nome = await p.evaluate(() => N.Shell.utente.nome); vero(io !== await chi(a), 'due persone diverse');
+    /* all'apertura dell'app: sotto si disegna la pagina di chi c'era, sopra la domanda */
+    await p.goto('about:blank'); await p.goto(A.URL + '#/passa/' + await passa()); await p.waitForSelector('.modale [data-si]'); uguali(await p.locator('.home').count() + ' pagina, ' + await p.locator('.boot').count() + ' avvio', '1 pagina, 0 avvio', 'sotto la domanda c\'è la pagina iniziale'); const t = await p.locator('.modale').innerText();
+    vero(/Entrare come un altro utente\?/.test(t) && t.includes('Sei collegato come ' + nome) && /Il passaggio dall'altra app è di Simo/.test(t) && /Entra come Simo/.test(t), 'domanda: ' + t.replace(/\s+/g, ' ')); uguali(await p.evaluate(() => location.hash), '#/', 'gettone tolto dall\'indirizzo'); uguali(await chi(p), io, 'intanto resta chi c\'era');
+    await p.locator('.modale [data-x]', { hasText: 'Annulla' }).click(); await p.waitForSelector('.modale', { state: 'detached' }); uguali(await chi(p), io, 'senza conferma resta chi c\'era'); uguali(await p.evaluate(() => N.D.documenti.elenca(N.Shell.cfg.app).then(() => 'dentro')), 'dentro', 'la sessione di prima vale ancora');
+    await p.reload(); await p.waitForSelector('.home'); uguali(await p.locator('.modale').count(), 0, 'ricaricando non succede nulla: il gettone non è più nell\'indirizzo');
+    /* ad app aperta, con la conferma */
+    await p.evaluate((x) => { location.hash = '#/passa/' + x; }, await passa()); await p.locator('.modale [data-si]').click(); await attendi(async () => (await chi(p)) === await chi(a), 'con la conferma entra l\'altra persona'); await p.waitForSelector('.home');
+    uguali(await p.evaluate((u) => N.D._tab('sessioni').then((s) => Object.values(s).filter((x) => x.utente === u).length), io), 0, 'la sessione di chi c\'era è chiusa'); await p.close();
+  });
+  await ca.close();
+
+  console.log('Adattatore del server (con un server finto, dentro il browser di prova)');
+  /* un server finto, quanto basta al contratto dell'accesso: risponde alle chiamate del nucleo senza rete e ricorda che cosa ha ricevuto.
+     Le prove con il server vero stanno in prove/nuvola.js */
+  const API = 'http://localhost:8787', ALTROVE = 'http://localhost:8123/altra-app';
+  const finto = () => {
+    const S = { conti: {}, sessioni: {}, passi: {}, chiamate: [], n: 0, blocco: false, recente: false };
+    const err = (codice, messaggio, extra) => ({ errore: Object.assign({ codice, messaggio }, extra || {}) }), ora = () => new Date().toISOString();
+    const profilo = (c) => ({ id: c.id, email: c.email, nome: c.nome, avatar: null, preferenze: { tema: 'sistema' }, creato: '2026-12-01T10:00:00.000Z', haPassword: !!c.chiave });
+    const conto = (email, nome) => Object.values(S.conti).find((c) => c.email === email) || (S.conti['u' + (++S.n)] = { id: 'u' + S.n, email, nome: nome || '', chiave: null });
+    const apriS = (c, app, resta, etichetta) => { const token = 'gettone' + (++S.n) + crypto.randomBytes(20).toString('hex'); S.sessioni[token] = { id: 's' + S.n, utente: c.id, app: app || '', etichetta: etichetta || 'Chrome su Linux', creata: ora(), ultimoUso: ora(), persistente: resta !== false }; return { token, profilo: profilo(c), haPassword: !!c.chiave }; };
+    const devo = (x) => { if (!x.io) throw err('accesso', 'Accesso richiesto'); return x.io; };
+    const F = {
+      'accesso.inviaCodice': () => ({ inviato: true, richiesta: 'richiesta-di-prova', mittente: 'noreply@nautargo.com', durataMin: 10, attesaSec: 60 }),
+      'accesso.verificaCodice': (x, email, codice, richiesta, resta) => (codice === '123456' && richiesta === 'richiesta-di-prova' ? apriS(conto(email), x.app, resta) : err('codice', 'Codice errato: restano 4 tentativi')),
+      'accesso.entra': (x, email, chiave, resta) => { const c = Object.values(S.conti).find((y) => y.email === email); if (S.blocco) return err('attesa', 'Troppi tentativi: riprova più tardi', { attesa: 897 }); return c && c.chiave && c.chiave === chiave ? apriS(c, x.app, resta) : err('credenziali', 'Email o password non corretti'); },
+      'accesso.impostaPassword': (x, chiave, attuale) => { const c = devo(x); if (!/^[0-9a-f]{64}$/.test(chiave)) return err('password', 'Password non valida'); if (c.chiave && !S.recente && attuale !== c.chiave) return err('credenziali', attuale ? 'La password attuale non è corretta' : 'Scrivi la password attuale'); c.chiave = chiave; Object.keys(S.sessioni).forEach((t) => { if (S.sessioni[t].utente === c.id && t !== x.token) delete S.sessioni[t]; }); return { ok: true }; },
+      'accesso.utente': (x) => (x.io ? profilo(x.io) : null),
+      'accesso.esci': (x) => { delete S.sessioni[x.token]; return null; },
+      'accesso.sessioni': (x) => { const c = devo(x); return Object.keys(S.sessioni).filter((t) => S.sessioni[t].utente === c.id).map((t) => Object.assign({}, S.sessioni[t], { utente: undefined, questa: t === x.token })).sort((a, b) => (b.questa ? 1 : 0) - (a.questa ? 1 : 0)); },
+      'accesso.chiudiSessione': (x, id) => { const c = devo(x); Object.keys(S.sessioni).forEach((t) => { if (S.sessioni[t].id === id && S.sessioni[t].utente === c.id) delete S.sessioni[t]; }); return { ok: true }; },
+      'accesso.esciAltri': (x) => { const c = devo(x); let chiuse = 0; Object.keys(S.sessioni).forEach((t) => { if (S.sessioni[t].utente === c.id && t !== x.token) { delete S.sessioni[t]; chiuse++; } }); return { chiuse }; },
+      'accesso.lasciapassare': (x, app) => { const c = devo(x); if (!['iris', 'zeno'].includes(app)) return err('app', 'App sconosciuta'); return { gettone: S.passo(c.email, app, x.ses.persistente) }; },
+      'accesso.usaLasciapassare': (x, g) => { const p = S.passi[g]; delete S.passi[g]; return p && p.app === x.app ? apriS(S.conti[p.utente], x.app, p.persistente) : err('accesso', 'Accesso richiesto'); },
+      'profilo.leggi': (x) => { const c = devo(x); return { [c.id]: { id: c.id, nome: c.nome || c.email, email: c.email, avatar: null } }; },
+      'profilo.salva': (x, dati) => { const c = devo(x); if (dati && dati.nome != null) c.nome = String(dati.nome); return profilo(c); },
+      'documenti.elenca': (x) => { devo(x); return []; }
+    };
+    S.conto = conto; S.apri = apriS; S.di = (c) => Object.keys(S.sessioni).filter((t) => S.sessioni[t].utente === c.id);
+    S.passo = (email, app, persistente) => { const g = crypto.randomBytes(24).toString('hex'); S.passi[g] = { utente: conto(email).id, app, persistente: persistente !== false }; return g; };
+    S.ultima = (nome) => S.chiamate.filter((c) => c.f === nome).pop();
+    S.rotta = async (r) => {
+      const q = r.request(), cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type, authorization', 'access-control-allow-methods': 'GET, POST, OPTIONS' };
+      if (q.method() === 'OPTIONS') return r.fulfill({ status: 204, headers: cors });
+      if (q.method() !== 'POST') return r.fulfill({ status: 200, headers: cors, contentType: 'text/plain', body: 'ok' });
+      const c = JSON.parse(q.postData() || '{}'), aut = (await q.allHeaders()).authorization || '', token = aut.indexOf('Bearer ') === 0 ? aut.slice(7) : null, ses = token ? S.sessioni[token] : null;
+      S.chiamate.push({ f: c.f, a: c.a, app: c.app, aut: !!aut, token }); let out;
+      try { out = F[c.f] ? F[c.f]({ app: c.app, token, ses, io: ses ? S.conti[ses.utente] : null }, ...(c.a || [])) : err('server', 'Funzione non prevista dal server finto: ' + c.f); } catch (e) { out = e && e.errore ? e : err('server', String(e && e.message)); }
+      return r.fulfill({ status: out && out.errore ? (out.errore.codice === 'accesso' ? 401 : 400) : 200, headers: cors, contentType: 'application/json', body: JSON.stringify(out && out.errore ? out : { r: out === undefined ? null : out }) });
+    };
+    return S;
+  };
+  const S = finto(), muti = [], BRUNO = 'bruno@esempio.it', CARLA = 'carla@esempio.it', CHIAVE = (e, p) => crypto.pbkdf2Sync(p, 'nucleo-nautargo:' + e, 600000, 32, 'sha256').toString('hex');
+  const conServer = async () => { const c = await nuovo(); await c.addInitScript(([api, k, u]) => { try { localStorage.setItem('np:api', api); localStorage.setItem('np:app:' + k, u); } catch (e) { /* */ } }, [API, ALTRA, ALTROVE]); await c.route(API + '/**', S.rotta); await c.route('**/altra-app/**', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<title>altra app</title>' })); return c; };
+  const gettone = (p) => p.evaluate(() => [localStorage.getItem('np:token') ? 'dispositivo' : '', sessionStorage.getItem('np:token') ? 'scheda' : ''].join(''));
+  const cn = await conServer(); let w = await apri(cn, { errori: muti });
+  await prova('con il server: codice, nome e passo "Imposta una password"; al server arrivano un booleano per "Resta collegato" e la sola chiave derivata', async () => {
+    await w.waitForSelector('.acard'); uguali(await w.evaluate(() => N.D.modo), 'nuvola', 'modo'); uguali(await w.locator('.prova').count(), 0, 'nessun pulsante di prova'); vero(/accesso sicuro con codice via email o con password/.test(await w.locator('.piede').innerText()), 'piede');
+    await w.fill('[name=email]', BRUNO); await w.getByRole('button', { name: 'Ricevi il codice' }).click(); await w.fill('[name=c]', '123456'); await w.waitForSelector('.modale input'); await w.fill('.modale input', 'Bruno'); await w.getByRole('button', { name: 'Salva' }).click(); await w.waitForSelector('.acard .apasso');
+    const c = S.ultima('accesso.verificaCodice'); uguali(JSON.stringify(c.a) + ' aut ' + c.aut + ' app ' + c.app, JSON.stringify([BRUNO, '123456', 'richiesta-di-prova', true]) + ' aut false app ' + APP.id, 'chiamata di verifica'); uguali(await gettone(w), 'dispositivo', 'sessione sul dispositivo');
+    uguali(await w.evaluate(() => N.Shell.nome(N.Shell.utente.id)), 'Bruno', 'il nome vale subito tra le persone');
+    await w.fill('.acard [name=nuova]', PW); await w.fill('.acard [name=conferma]', PW); await w.locator('.acard [data-ok]').click(); await avviso(w, 'Password impostata'); await w.waitForSelector('.home');
+    uguali(JSON.stringify(S.ultima('accesso.impostaPassword').a), JSON.stringify([CHIAVE(BRUNO, PW), null]), 'al server la chiave, senza quella attuale'); vero(!JSON.stringify(S.chiamate).includes(PW), 'la password non lascia il browser');
+    await w.reload(); await w.waitForSelector('.home'); uguali(await w.locator('.me.punto').count(), 0, 'dopo il ricaricamento il server dice che la password c\'è');
+  });
+  await prova('con il server: password, errori e blocco; "Resta collegato" spento tiene la sessione nella scheda e la passa alle altre; sessione chiusa dal server', async () => {
+    await w.locator('.me').click(); await w.locator('.pop .menu button', { hasText: /^Esci$/ }).click(); await w.waitForSelector('.acard'); uguali(await gettone(w), '', 'gettone tolto'); uguali(S.di(S.conto(BRUNO)).length, 0, 'sessione chiusa sul server');
+    await conPassword(w, BRUNO, 'non è questa'); await risposta(w); uguali(await w.locator('.aerr').innerText(), 'Email o password non corretti', 'errore unico'); uguali(S.ultima('accesso.entra').aut, false, 'accesso senza una sessione vecchia');
+    S.blocco = true; await conPassword(w, BRUNO, PW); await risposta(w); uguali(await w.locator('.aerr').innerText(), 'Troppi tentativi: la password resta bloccata per 15 minuti. Intanto puoi entrare con un codice via email.', 'blocco con il tempo che resta'); S.blocco = false;
+    await w.getByLabel('Resta collegato').uncheck(); await conPassword(w, BRUNO, PW); await w.waitForSelector('.home'); uguali(JSON.stringify(S.ultima('accesso.entra').a), JSON.stringify([BRUNO, CHIAVE(BRUNO, PW), false]), 'chiamata di accesso'); uguali(await gettone(w), 'scheda', 'sessione breve: solo nella scheda');
+    const p2 = await apri(cn, { errori: muti }); await p2.waitForSelector('.home'); uguali(await gettone(p2), 'scheda', 'la scheda nuova la riceve'); uguali(await p2.evaluate(() => sessionStorage.getItem('np:token')), await w.evaluate(() => sessionStorage.getItem('np:token')), 'è la stessa sessione'); uguali(S.di(S.conto(BRUNO)).length, 1, 'una sola sessione sul server'); await p2.close();
+    /* il server chiude la sessione (scaduta, o chiusa da un altro dispositivo): alla prima chiamata l'app torna all'accesso e lo dice */
+    S.di(S.conto(BRUNO)).forEach((t) => { delete S.sessioni[t]; }); await w.evaluate(() => N.D.documenti.elenca(N.Shell.cfg.app).catch(() => { /* */ })); await avviso(w, 'Sessione scaduta: entra di nuovo'); await w.waitForSelector('.acard'); uguali(await gettone(w), '', 'gettone tolto');
+  });
+  await prova('con il server: dispositivi collegati dall\'elenco del server (anche senza app o sconosciuti), "Scollega" ed "Esci dagli altri"; password dal Profilo', async () => {
+    await w.getByLabel('Resta collegato').check(); await conPassword(w, BRUNO, PW); await w.waitForSelector('.home'); const c = S.conto(BRUNO);
+    S.apri(c, '', true, 'Dispositivo sconosciuto'); S.apri(c, ALTRA, false, 'Safari su iPhone'); Object.values(S.sessioni).forEach((x, i) => { x.ultimoUso = new Date(Date.now() - i * 3 * 3600000).toISOString(); });
+    await profilo(w, 'dispositivi'); await attendi(async () => (await w.locator('#disp .prow').count()) === 3, 'tre dispositivi'); const righe = (await w.locator('#disp .prow').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
+    uguali(righe.join(' | '), 'Chrome su Linux ' + APP.id + ' - ultimo uso adesso questo dispositivo | Dispositivo sconosciuto ultimo uso 3 h fa Scollega | Safari su iPhone ' + ALTRA + ' - ultimo uso 6 h fa - fino alla chiusura del browser Scollega', 'elenco');
+    const id = Object.values(S.sessioni).find((x) => x.etichetta === 'Safari su iPhone').id; await w.getByRole('button', { name: 'Scollega Safari su iPhone' }).click(); await avviso(w, 'Scollegato: Safari su iPhone'); uguali(JSON.stringify(S.ultima('accesso.chiudiSessione').a), JSON.stringify([id]), 'sessione chiusa per identificativo');
+    await attendi(async () => (await w.locator('#disp .prow').count()) === 2, 'uno in meno'); await w.locator('.modale [data-c=altri]').click(); await w.locator('.modale [data-si]').click(); await avviso(w, '1 dispositivo scollegato'); await attendi(async () => (await w.locator('#disp .prow').count()) === 1, 'resta solo questo'); uguali(S.di(c).length, 1, 'sul server resta una sessione');
+    /* password: il server chiede quella attuale e dice che cosa non va; dopo il cambio, con quella vecchia non si entra */
+    await w.locator('.sezione[data-s=password] > summary > span').click(); await w.fill('.modale [name=attuale]', 'non è questa'); await w.fill('.modale [name=nuova]', PW2); await w.fill('.modale [name=conferma]', PW2); await w.locator('.modale [data-ok]').click(); await w.locator('.modale .aerr').waitFor(); uguali(await w.locator('.modale .aerr').innerText(), 'La password attuale non è corretta', 'messaggio del server');
+    await w.fill('.modale [name=attuale]', PW); await w.locator('.modale [data-ok]').click(); await avviso(w, 'Password cambiata'); uguali(JSON.stringify(S.ultima('accesso.impostaPassword').a), JSON.stringify([CHIAVE(BRUNO, PW2), CHIAVE(BRUNO, PW)]), 'chiave nuova e chiave attuale'); await chiudi(w);
+  });
+  await prova('con il server: il selettore chiede il lasciapassare per l\'app di arrivo e apre il suo indirizzo con il gettone', async () => {
+    await w.locator('#selapp a', { hasText: ALTRA }).click(); await w.waitForURL(/altra-app\/#\/passa\/[0-9a-f]{48}$/); const c = S.ultima('accesso.lasciapassare'); uguali(JSON.stringify(c.a) + ' aut ' + c.aut, JSON.stringify([ALTRA]) + ' aut true', 'chiamata');
+    vero(w.url().indexOf(ALTROVE + '/#/passa/' + Object.keys(S.passi)[0]) === 0, 'indirizzo dell\'altra app con il gettone: ' + w.url()); await w.close();
+  });
+  await prova('con il server: arrivo con il lasciapassare, senza la sessione di prima nella chiamata; stessa persona, altra persona con conferma, gettone rifiutato', async () => {
+    const bruno = S.conto(BRUNO), carla = S.conto(CARLA, 'Carla'), c2 = await conServer(), tok = (p) => p.evaluate(() => sessionStorage.getItem('np:token') || localStorage.getItem('np:token')), vai = (p, g) => p.evaluate((x) => { location.hash = '#/passa/' + x; }, g);
+    /* nessuna sessione: si entra come la persona del gettone, per la durata della sessione di partenza */
+    const p = await A.pagina(c2, muti); await p.goto(A.URL + '#/passa/' + S.passo(BRUNO, APP.id, false)); await p.waitForSelector('.home'); uguali(await p.evaluate(() => location.hash + ' ' + N.Shell.utente.email), '#/ ' + BRUNO, 'dentro, con l\'indirizzo pulito');
+    let c = S.ultima('accesso.usaLasciapassare'); uguali('aut ' + c.aut + ' app ' + c.app, 'aut false app ' + APP.id, 'chiamata senza sessione, con l\'app di arrivo'); uguali(await gettone(p), 'scheda', 'breve come la sessione di partenza'); const t1 = await tok(p);
+    /* stessa persona già dentro: resta la sessione che c'è e quella appena aperta dal server si chiude */
+    await vai(p, S.passo(BRUNO, APP.id, true)); await attendi(() => p.evaluate(() => location.hash === '#/'), 'gettone tolto'); await attendi(async () => S.chiamate[S.chiamate.length - 1].f === 'accesso.esci', 'sessione nuova chiusa'); uguali(await tok(p), t1, 'stessa sessione di prima'); uguali(S.ultima('accesso.usaLasciapassare').aut, false, 'chiamata senza la sessione di prima'); vero(S.di(bruno).includes(t1) && S.di(bruno).length === 2, 'sul server non resta una sessione in più: ' + S.di(bruno).length);
+    /* gettone rifiutato: la sessione valida non cade */
+    await vai(p, 'f'.repeat(48)); await attendi(async () => S.ultima('accesso.usaLasciapassare').a[0] === 'f'.repeat(48), 'gettone provato'); await p.waitForTimeout(300); uguali(await tok(p), t1, 'sessione ancora lì'); uguali(await p.locator('.home').count() + ':' + await p.locator('#toasts .toast').count(), '1:0', 'nessuna uscita e nessun avviso');
+    /* altra persona: si chiede conferma; senza, resta chi c'era e la sessione aperta dal server si chiude */
+    await vai(p, S.passo(CARLA, APP.id, true)); await p.waitForSelector('.modale [data-si]'); const t = (await p.locator('.modale').innerText()).replace(/\s+/g, ' '); vero(t.includes('Sei collegato come Bruno (' + BRUNO + ')') && t.includes('è di Carla (' + CARLA + ')') && /Entra come Carla/.test(t), 'domanda: ' + t);
+    await p.locator('.modale [data-x]', { hasText: 'Annulla' }).click(); await attendi(async () => S.di(carla).length === 0, 'sessione di Carla chiusa'); uguali(await tok(p), t1, 'resta Bruno'); uguali(await p.evaluate(() => N.Shell.utente.email), BRUNO, 'utente');
+    await vai(p, S.passo(CARLA, APP.id, true)); await p.locator('.modale [data-si]').click(); await attendi(() => p.evaluate((e) => N.Shell.utente && N.Shell.utente.email === e, CARLA), 'entra Carla'); await p.waitForSelector('.home'); uguali(await gettone(p), 'dispositivo', 'persistente come la sessione di partenza');
+    vero(!S.di(bruno).includes(t1) && S.di(carla).length === 1 && S.di(carla)[0] === await tok(p), 'chiusa la sessione di Bruno, aperta quella di Carla'); await c2.close();
+  });
+  await prova('con il server: nessun errore inatteso in console', async () => { const veri = muti.filter((e) => !/Failed to load resource/.test(e)); vero(!veri.length, veri.slice(0, 5).join('\n')); await cn.close(); });
+
   console.log('Schermate del guscio: larghezze, contrasti, nome dello studio');
   /* il giro delle schermate; a ogni tappa i controlli fatti dentro la pagina */
   const giro = async (W, H, tema) => {
     const c = await nuovo({ viewport: { width: W, height: H }, colorScheme: tema === 'scuro' ? 'dark' : 'light', hasTouch: W < 500, isMobile: W < 500 }), p = await apri(c), guai = [];
     const tappa = async (dove) => { await p.waitForTimeout(120); (await p.evaluate(controlla, { contrasti: true })).forEach((g) => guai.push(dove + ': ' + g)); };
     await p.waitForSelector('.acard'); await tappa('accesso');
+    await p.fill('[name=email]', 'una.persona.con.un.indirizzo.lungo@esempio.it'); await p.fill('[name=password]', 'non è questa'); await p.getByRole('button', { name: 'Accedi' }).click(); await p.waitForSelector('.aerr'); await tappa('accesso, password errata');
+    await p.evaluate(async () => { for (let i = 0; i < 5; i++) await N.D.accesso.entra('una.persona.con.un.indirizzo.lungo@esempio.it', '', true).catch(() => { /* */ }); }); await p.getByRole('button', { name: 'Accedi' }).click(); await p.waitForFunction(() => /bloccata/.test((document.querySelector('.aerr') || {}).textContent || '')); await tappa('accesso, password bloccata');
     await p.fill('[name=email]', 'una.persona.con.un.indirizzo.lungo@esempio.it'); await p.getByRole('button', { name: 'Ricevi il codice' }).click(); await p.waitForSelector('[name=c]'); await p.fill('[name=c]', '00000'); await tappa('codice');
     await p.fill('[name=c]', '000000'); await p.waitForSelector('.aerr'); await tappa('codice errato'); await p.locator('[data-cambia]').click();
     await p.getByRole('button', { name: /Proprietario/ }).first().click(); await p.waitForSelector('.home');
@@ -210,7 +502,15 @@ const controlla = (opz) => {
     await p.waitForSelector('#striscia'); await p.waitForTimeout(350); /* finita l'entrata degli avvisi */ await tappa('avvisi e striscia'); await p.evaluate(() => { document.querySelectorAll('#toasts .toast').forEach((x) => x.remove()); });
     await p.evaluate(() => { location.hash = '#/d/' + window.__primo; }); await p.waitForFunction(() => window.N.Shell.vista, null, { timeout: 20000 }); await p.waitForTimeout(500);
     (await p.evaluate(controlla, { contrasti: true })).forEach((g) => guai.push('barra nel documento: ' + g));
-    await p.evaluate(() => { N.UI.striscia(null); location.hash = '#/'; }); await p.waitForSelector('.home'); await p.evaluate(() => N.Shell.guasto(new Error('I dati salvati su questo dispositivo non si leggono'))); await p.waitForSelector('.acard[role=alert]'); await tappa('dati che non si leggono');
+    await p.evaluate(() => { N.UI.striscia(null); location.hash = '#/'; }); await p.waitForSelector('.home');
+    /* conto nato con il codice: passo "Imposta una password", promemoria nel menu, finestra della password, Profilo con password e dispositivi */
+    await p.locator('.me').click(); await p.locator('.pop .menu button', { hasText: 'Cambia utente (prova)' }).click(); await p.waitForSelector('.acard'); await p.fill('[name=email]', 'un.conto.nuovo.con.un.indirizzo.lungo@esempio.it'); await p.getByRole('button', { name: 'Ricevi il codice' }).click(); await p.getByRole('button', { name: 'Inserisci il codice' }).click();
+    await p.waitForSelector('.modale input'); await p.fill('.modale input', 'Persona Nuova Con Un Nome Lungo'); await p.getByRole('button', { name: 'Salva' }).click(); await p.waitForSelector('.acard [name=nuova]'); await p.fill('.acard [name=nuova]', 'corta'); await p.locator('.acard [data-ok]').click(); await p.waitForSelector('.acard .aerr'); await tappa('passo "Imposta una password"');
+    await p.getByRole('button', { name: 'Più tardi' }).click(); await p.waitForSelector('.home'); await p.waitForTimeout(350); await tappa('pagina iniziale con l\'avviso di "Più tardi"'); await p.evaluate(() => document.querySelectorAll('#toasts .toast').forEach((x) => x.remove()));
+    await p.locator('.me').click(); await p.waitForSelector('.pop .menu button.punto'); await tappa('menu con il promemoria'); await p.keyboard.press('Escape');
+    await p.locator('.me').click(); await p.locator('.pop .menu button', { hasText: 'Imposta una password' }).click(); await p.waitForSelector('.modale [name=nuova]'); await p.fill('.modale [name=nuova]', 'corta'); await p.locator('.modale [data-ok]').click(); await p.waitForSelector('.modale .aerr'); await tappa('imposta una password'); await chiudi(p);
+    await p.evaluate(() => N.Shell.profilo('password')); await p.waitForSelector('.modale [data-s=password][open] [name=nuova]'); await p.locator('.sezione[data-s=dispositivi] > summary > span').click(); await p.waitForSelector('#disp .prow'); await tappa('profilo, password e dispositivi'); await chiudi(p);
+    await p.evaluate(() => N.Shell.guasto(new Error('I dati salvati su questo dispositivo non si leggono'))); await p.waitForSelector('.acard[role=alert]'); await tappa('dati che non si leggono');
     await c.close(); return guai;
   };
   for (const [W, H, tema] of [[320, 568, 'chiaro'], [360, 640, 'chiaro'], [360, 640, 'scuro'], [390, 844, 'scuro'], [390, 844, 'chiaro'], [1280, 800, 'chiaro'], [1280, 800, 'scuro']]) {

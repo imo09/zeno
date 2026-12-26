@@ -185,7 +185,7 @@
       { ruolo: 'lettore', utente: 'p-marco', icona: 'eye', desc: 'Guarda, commenta ed esporta, senza modificare' }
     ],
     semina,
-    sceltaNuovo: Z.partenze.sceltaNuovo, introHome: Z.partenze.introHome, decoraHome: Z.partenze.decoraHome,
+    sceltaNuovo: Z.partenze.sceltaNuovo, introHome: Z.partenze.introHome, decoraHome: Z.partenze.decoraHome, benvenuto: true,
     /* scelta: { titolo } per la board vuota, { modello, esempi } per un modello del catalogo, { copia } per una tua board */
     creaContenuto: async (d, scelta) => {
       scelta = scelta || {};

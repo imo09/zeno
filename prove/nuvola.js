@@ -25,6 +25,8 @@ const seme = Date.now().toString(36);
     const [risp] = await Promise.all([p.waitForResponse((r) => r.url() === API + '/rpc' && (r.request().postData() || '').includes('accesso.inviaCodice')), p.getByRole('button', { name: 'Ricevi il codice' }).click()]);
     const codice = (await risp.json()).r.codiceProva; await p.waitForSelector('[name=c]'); await p.fill('[name=c]', codice);
     if (nome) { await p.waitForSelector('.modale input', { timeout: 8000 }); await p.fill('.modale input', nome); await p.getByRole('button', { name: 'Salva' }).click(); }
+    /* conto senza password: dopo il codice c'è il passo "Imposta una password", che qui si rimanda */
+    await p.waitForSelector('.guscio, .acard [data-dopo]', { timeout: 8000 }); if (await p.locator('.acard [data-dopo]').count()) await p.getByRole('button', { name: 'Più tardi' }).click();
     await p.waitForSelector('.guscio', { timeout: 8000 });
   };
   const righe = (p) => p.locator('.zt tbody tr[data-el]').count();
