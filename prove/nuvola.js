@@ -1,0 +1,106 @@
+// prove/nuvola.js - prove di zeno con il server comune (repository iris, cartella server/). Prima: nel repository iris
+// `cd server && npx wrangler dev --port 8787` con .dev.vars (EMAIL_PROVA=1, ORIGINI=http://localhost:8124, GIURISDIZIONE=no),
+// e qui `python3 -m http.server 8124`. Uso: node prove/nuvola.js
+const { chromium } = require('playwright');
+const SITO = process.env.ZENO_URL || 'http://localhost:8124/', API = process.env.API || 'http://localhost:8787';
+const falliti = [], errori = []; let n = 0;
+const prova = async (nome, fn) => { n++; try { await fn(); console.log('  ok   ' + nome); } catch (e) { falliti.push(nome); console.log('  FAIL ' + nome + '\n       ' + String(e.message).split('\n')[0]); } };
+const attendi = (c, msg, ms) => (async () => { const t = Date.now(); while (Date.now() - t < (ms || 6000)) { if (await c()) return; await new Promise((r) => setTimeout(r, 100)); } throw new Error('timeout: ' + msg); })();
+const uguali = (a, b, m) => { if (a !== b) throw new Error(m + ': atteso ' + b + ', trovato ' + a); };
+const vero = (c, m) => { if (!c) throw new Error(m); };
+const seme = Date.now().toString(36);
+(async () => {
+  const b = await chromium.launch({ args: ['--disable-features=LocalNetworkAccessChecks,BlockInsecurePrivateNetworkRequests'] }); let ipN = 0;
+  const contesto = async () => {
+    const ctx = await b.newContext({ viewport: { width: 1360, height: 860 } }), ip = '10.8.' + Math.floor(Math.random() * 250) + '.' + (++ipN);
+    await ctx.addInitScript((api) => { try { localStorage.setItem('np:api', api); } catch (e) { /* */ } }, API);
+    /* in locale ogni contesto ha un suo indirizzo, per non incappare nel freno per IP */
+    await ctx.route(API + '/**', (r) => r.continue({ headers: Object.assign({}, r.request().headers(), { 'cf-connecting-ip': ip }) }));
+    return ctx;
+  };
+  const pagina = async (ctx) => { const p = await ctx.newPage(); p.on('pageerror', (e) => errori.push('PAGEERR ' + e.message)); p.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|WebSocket connection|ERR_/.test(m.text())) errori.push('CONS ' + m.text()); }); return p; };
+  /* il codice si legge dalla risposta del server di prova (in produzione arriva per email) */
+  const entra = async (p, email, nome) => {
+    await p.goto(SITO); await p.waitForSelector('.acard'); await p.fill('[name=email]', email);
+    const [risp] = await Promise.all([p.waitForResponse((r) => r.url() === API + '/rpc' && (r.request().postData() || '').includes('accesso.inviaCodice')), p.getByRole('button', { name: 'Ricevi il codice' }).click()]);
+    const codice = (await risp.json()).r.codiceProva; await p.waitForSelector('[name=c]'); await p.fill('[name=c]', codice);
+    if (nome) { await p.waitForSelector('.modale input', { timeout: 8000 }); await p.fill('.modale input', nome); await p.getByRole('button', { name: 'Salva' }).click(); }
+    await p.waitForSelector('.guscio', { timeout: 8000 });
+  };
+  const righe = (p) => p.locator('.zt tbody tr[data-el]').count();
+  const ea = 'anna-' + seme + '@esempio.it', eb = 'bruno-' + seme + '@esempio.it';
+  const ca = await contesto(), cb = await contesto(); const a = await pagina(ca), bb = await pagina(cb); let docId = null, el = null;
+
+  console.log('Accesso');
+  await prova('modalità nuvola, accesso con codice, home vuota', async () => {
+    await entra(a, ea, 'Anna'); uguali(await a.evaluate(() => N.D.modo), 'nuvola', 'modo'); uguali(await a.locator('.dcard').count(), 0, 'nessuna board di esempio');
+    await entra(bb, eb, 'Bruno');
+  });
+
+  console.log('Board');
+  await prova('nuova board con lo scheletro iniziale', async () => {
+    await a.evaluate(() => N.Shell.nuovo({ titolo: 'Board nuvola' })); await a.waitForSelector('.zt tr[data-el]', { timeout: 15000 });
+    docId = await a.evaluate(() => N.Shell.doc.id); vero(await righe(a) >= 1, 'elementi iniziali'); uguali(await a.locator('.ztit').innerText(), 'Board nuvola', 'titolo');
+    el = await a.locator('.zt tbody tr[data-el]').first().getAttribute('data-el');
+  });
+  await prova('rinominare un elemento: resta dopo il ricaricamento', async () => {
+    const riga = a.locator('.zt tr[data-el="' + el + '"]'); await riga.locator('.ntx').click(); await a.waitForSelector('input.nin'); await a.fill('input.nin', 'Rinominato in nuvola'); await a.keyboard.press('Enter');
+    await attendi(() => a.evaluate(() => N.Sync.attesa === 0), 'coda svuotata'); await a.reload(); await a.waitForSelector('.zt tr[data-el]', { timeout: 15000 });
+    uguali(await a.locator('.zt tr[data-el="' + el + '"] .ntx').innerText(), 'Rinominato in nuvola', 'nome dal server');
+  });
+  await prova('condivisione: l\'altro apre la board e vede le modifiche in tempo reale', async () => {
+    await a.evaluate((x) => N.D.condivisione.invita(x.id, x.e, 'editor'), { id: docId, e: eb });
+    await bb.reload(); await bb.waitForSelector('.dcard'); await bb.locator('.dcard', { hasText: 'Board nuvola' }).first().click(); await bb.waitForSelector('.zt tr[data-el]', { timeout: 15000 });
+    uguali(await bb.locator('.zt tr[data-el="' + el + '"] .ntx').innerText(), 'Rinominato in nuvola', 'nome letto dall\'altro');
+    const riga = bb.locator('.zt tr[data-el="' + el + '"]'); await riga.locator('.ntx').click(); await bb.waitForSelector('input.nin'); await bb.fill('input.nin', 'Cambiato da Bruno'); await bb.keyboard.press('Enter');
+    await attendi(async () => (await a.locator('.zt tr[data-el="' + el + '"] .ntx').innerText()) === 'Cambiato da Bruno', 'modifica arrivata ad Anna', 8000);
+  });
+  await prova('presenza: ciascuno vede l\'altro', async () => { await attendi(async () => (await a.evaluate(() => N.Pres.persone().map((x) => x.nome).join())) === 'Bruno' && (await bb.evaluate(() => N.Pres.persone().map((x) => x.nome).join())) === 'Anna', 'presenza', 9000); });
+  await prova('conflitto sulla stessa cella: il server lo segnala', async () => {
+    const r = await a.evaluate(async (x) => { const b = await N.D.zeno.carica(x.id), col = Object.values(b.colonne).find((c) => c.tipo === 'numero' || c.tipo === 'testo') || Object.values(b.colonne)[0];
+      const e1 = await N.D.zeno.applica(x.id, [{ t: 'cella', el: x.el, col: col.id, v: 'uno', base: 0 }]), e2 = await N.D.zeno.applica(x.id, [{ t: 'cella', el: x.el, col: col.id, v: 'due', base: 0 }]); return { ok: Object.keys(e1.celle).length, conf: e2.conflitti.length }; }, { id: docId, el });
+    uguali(r.ok, 1, 'prima scrittura'); uguali(r.conf, 1, 'conflitto');
+  });
+  await prova('le mie attività e avanzamento dal server', async () => {
+    const m = await a.evaluate(() => N.D.zeno.mie()); vero(Array.isArray(m), 'elenco'); const av = await bb.evaluate((id) => N.D.zeno.avanzamento(id), docId); vero(av.board.totali >= 1, 'avanzamento');
+  });
+  await prova('Lettore: il ruolo cambia a board aperta e le modifiche sono rifiutate', async () => {
+    const idB = await bb.evaluate(() => N.Shell.utente.id); await a.evaluate((x) => N.D.condivisione.cambiaRuolo(x.id, x.u, 'lettore'), { id: docId, u: idB });
+    await attendi(async () => (await bb.locator('.chip.ruolo').innerText().catch(() => '')).includes('Lettore'), 'chip Lettore', 9000);
+    const e = await bb.evaluate((x) => N.D.zeno.applica(x.id, [{ t: 'agg', tab: 'elementi', id: x.el, dati: { nome: 'No' } }]), { id: docId, el }); uguali(e.rifiutate.length, 1, 'modifica rifiutata');
+  });
+  await prova('backup: esportazione e ripristino come copia', async () => {
+    const n0 = (await a.evaluate(() => N.D.documenti.elenca('zeno'))).length;
+    const dati = await a.evaluate(() => N.D.backup.esporta('zeno', N.Shell.cfg.esportaContenuto)); uguali(dati.documenti.length, n0, 'documenti nel backup');
+    await a.evaluate(async (x) => { const d = await N.D.documenti.crea('zeno', x.documento.titolo + ' (ripristino)'); await N.Shell.cfg.importaContenuto(d, x.contenuto); }, dati.documenti[0]);
+    const l = await a.evaluate(() => N.D.documenti.elenca('zeno')); uguali(l.length, n0 + 1, 'copia creata');
+    const copia = l.find((d) => /ripristino/.test(d.titolo)), bz = await a.evaluate((id) => N.D.zeno.carica(id), copia.id); vero(Object.values(bz.elementi).some((e) => e.nome === 'Cambiato da Bruno'), 'contenuto ripristinato');
+  });
+  console.log('Revisione 0.5');
+  await prova('coda: due modifiche ravvicinate alla stessa cella, resta la seconda senza conflitto', async () => {
+    const r = await a.evaluate((x) => { const B = N.Z.aperta, col = B.colonne().find((c) => c.tipo === 'data'); B.invia({ t: 'cella', el: x, col: col.id, v: '2030-01-10' }); B.invia({ t: 'cella', el: x, col: col.id, v: '2030-01-11' }); return { board: B.id, coda: B.coda.length, volo: B.inVolo, col: col.id }; }, el);
+    uguali(r.board, docId, 'board aperta'); uguali(r.coda, 2, 'la seconda non si fonde in quella in viaggio'); uguali(r.volo, 1, 'in viaggio');
+    await attendi(() => a.evaluate(() => !N.Z.aperta.inviando && !N.Z.aperta.coda.length), 'coda svuotata', 8000);
+    const f = await a.evaluate(async (x) => ({ v: (await N.D.zeno.carica(x.id)).celle[x.el + '|' + x.col].v, conf: N.Z.aperta.conflitti.length, rif: N.Z.aperta.nonInviate.length }), { id: docId, el, col: r.col });
+    uguali(f.v, '2030-01-11', 'valore sul server'); uguali(f.conf, 0, 'conflitti'); uguali(f.rif, 0, 'non inviate'); vero(/11\/01\/2030/.test(await a.locator('.zt tr[data-el="' + el + '"]').innerText()), 'valore a schermo');
+  });
+  await prova('le mie attività dalle board, con la scadenza, e file .ics', async () => {
+    await a.goto(SITO + '#/p/mie'); await a.waitForSelector('.mrow', { timeout: 10000 });
+    vero(/Più avanti/.test(await a.locator('details.mie .sez').first().innerText()), 'sezione'); vero(/11\/01\/2030/.test(await a.locator('.mrow').first().innerText()), 'scadenza');
+    const [dl] = await Promise.all([a.waitForEvent('download'), a.locator('[data-c="ics"]').click()]); const t = require('fs').readFileSync(await dl.path(), 'utf8');
+    vero(/BEGIN:VEVENT/.test(t) && /DTSTART;VALUE=DATE:20300111/.test(t) && /DTEND;VALUE=DATE:20300112/.test(t), 'evento nel file');
+  });
+  await prova('board da un modello: struttura copiata, stato e date da zero, identificativi validi', async () => {
+    await a.evaluate((id) => N.Shell.nuovo({ titolo: 'Da modello', modello: id }), docId); await a.waitForFunction(() => document.querySelector('.ztit') && document.querySelector('.ztit').textContent === 'Da modello', null, { timeout: 15000 }); await a.waitForSelector('.zt tr[data-el]', { timeout: 15000 });
+    const r = await a.evaluate(async (id) => { const n = await N.D.zeno.carica(N.Shell.doc.id), o = await N.D.zeno.carica(id), vivi = (b) => Object.values(b.elementi).filter((e) => !e.eliminato).map((e) => e.nome).sort().join('|');
+      return { diversa: N.Shell.doc.id !== id, stessi: vivi(n) === vivi(o), colonne: Object.keys(n.colonne).length === Object.values(o.colonne).filter((c) => !c.eliminato).length, celle: Object.keys(n.celle).length, storico: n.storico.length,
+        id: ['gruppi', 'colonne', 'elementi'].every((t) => Object.keys(n[t]).every((k) => /^[A-Za-z0-9_-]{1,64}$/.test(k) && !o[t][k])) }; }, docId);
+    vero(r.diversa && r.stessi && r.colonne, 'struttura: ' + JSON.stringify(r)); uguali(r.celle, 0, 'stato, owner e date non copiati'); uguali(r.storico, 0, 'log vuoto'); vero(r.id, 'identificativi nuovi e validi');
+  });
+  await prova('Esci: torna la schermata di accesso', async () => { await a.evaluate(async () => { await N.D.accesso.esci(); N.Shell.utente = null; N.Shell.vai(''); N.Shell.disegna(); }); await a.waitForSelector('.acard'); uguali(await a.evaluate(() => localStorage.getItem('np:token')), null, 'gettone tolto'); });
+
+  await b.close();
+  if (errori.length) console.log('\nErrori in console:\n  ' + Array.from(new Set(errori)).slice(0, 12).join('\n  '));
+  console.log('\n' + (n - falliti.length) + ' prove passate su ' + n + (errori.length ? ', ' + errori.length + ' errori in console' : ''));
+  process.exit(falliti.length || errori.length ? 1 : 0);
+})();

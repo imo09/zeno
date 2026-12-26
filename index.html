@@ -2,6 +2,7 @@
 <html lang="it">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' data: blob: https://nucleo.nautargo.workers.dev wss://nucleo.nautargo.workers.dev http://localhost:8787 ws://localhost:8787; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>zeno - board di lavoro</title>
 <meta name="description" content="zeno by nautargo: board di lavoro semplici, con tabella e kanban, da condividere con pochi collaboratori.">
@@ -11,12 +12,16 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" href="nucleo/stile.css">
 <link rel="stylesheet" href="css/zeno.css">
+<script src="versione.js"></script>
+<script src="nucleo/avvio.js"></script>
 </head>
 <body>
 <div id="app"><div class="boot"><img src="img/favicon.svg" width="56" height="56" alt=""><p>zeno si sta avviando...</p><noscript><p>zeno richiede JavaScript attivo.</p></noscript></div></div>
 <script src="nucleo/util.js"></script>
+<script src="nucleo/config.js"></script>
 <script src="nucleo/kv.js"></script>
 <script src="nucleo/dati.js"></script>
+<script src="nucleo/dati-nuvola.js"></script>
 <script src="nucleo/ui.js"></script>
 <script src="nucleo/aiuto.js"></script>
 <script src="nucleo/shell.js"></script>

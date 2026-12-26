@@ -1,4 +1,4 @@
-/* zeno - avvio dell'app: configurazione del guscio, board nuova, "Le mie attività", backup, dati di prova */
+/* zeno - avvio dell'app: configurazione del guscio, board nuova (vuota o da un modello), "Le mie attività", backup, dati di prova */
 (function (N) {
   'use strict';
   const U = N.U, UI = N.UI, D = N.D, esc = U.esc, ico = UI.ico;
@@ -19,19 +19,83 @@
     ].concat(extra ? extra(e1, cp) : []);
   }
 
-  /* "Le mie attività" (punto 177): elementi assegnati a me su tutte le board */
-  async function mie(el, shell) {
-    el.innerHTML = '<div class="home"><div class="hhead"><div><p class="ey"><a href="#/">Board</a></p><h1>Le mie attività ' + N.Aiuto.i('mie') + '</h1></div><div class="acts"><label class="sw"><input type="checkbox" id="mfatti"><span>Mostra anche le completate</span></label></div></div><div id="mlist"><p class="muted">Carico...</p></div></div>';
-    const lista = await D.zeno.mie();
+  /* board nuova da un modello: stessi gruppi, colonne ed elementi di una board esistente. Ripartono da zero i campi
+     che raccontano il lavoro svolto (stato, owner, date, caselle), i commenti, gli allegati e lo storico */
+  const DA_MODELLO = ['testo', 'numero', 'valutazione', 'dropdown', 'link'];
+  async function daModello(d, idModello) {
+    const b = Z.sana(await D.zeno.carica(idModello)), calc = D.zeno.calcola(b), ora = U.ora(), io = N.Shell.utente.id, id = {};
+    const nuovo = (x) => (id[x] = id[x] || U.uid());
+    const n = { gruppi: {}, colonne: {}, elementi: {}, celle: {}, commenti: {}, allegati: {} };
+    Object.values(b.gruppi).filter((g) => !g.eliminato).forEach((g) => { n.gruppi[nuovo(g.id)] = { id: id[g.id], nome: g.nome, colore: g.colore, ordine: g.ordine, creato: ora, da: io }; });
+    const colonne = Object.values(b.colonne).filter((c) => !c.eliminato);
+    colonne.forEach((c) => { n.colonne[nuovo(c.id)] = Object.assign({}, c, { id: id[c.id], creato: ora, da: io }); });
+    Object.values(b.elementi).filter((e) => calc.elementi[e.id] !== undefined).forEach((e) => {
+      n.elementi[nuovo(e.id)] = Object.assign({ id: id[e.id], gruppo: id[e.gruppo], nome: e.nome, descrizione: e.descrizione || '', ordine: e.ordine, creato: ora, da: io }, e.padre ? { padre: nuovo(e.padre) } : {});
+      colonne.forEach((c) => { const v = (b.celle[e.id + '|' + c.id] || {}).v; if (DA_MODELLO.includes(c.tipo) && v != null && v !== '') n.celle[id[e.id] + '|' + id[c.id]] = { v, ver: 1, da: io, il: ora }; });
+    });
+    await D.zeno.importa(d.id, n);
+  }
+  /* "Nuova board": titolo e, se esistono già delle board, da quale partire */
+  async function sceltaNuovo() {
+    const docs = (await D.documenti.elenca('zeno')).filter((d) => !d.eliminato);
+    if (!docs.length) return { titolo: await UI.chiedi('Nuova board', '', 'Titolo') };
+    return new Promise((ok) => {
+      const w = UI.modale('<h2>Nuova board</h2><label class="campo"><span>Titolo</span><input name="titolo" autofocus></label>' +
+        '<div class="campo"><span>Parti da ' + N.Aiuto.i('modello') + '</span><select name="modello" aria-label="Parti da"><option value="">Board vuota</option>' + docs.map((d) => '<option value="' + esc(d.id) + '">Come "' + esc(d.titolo) + '"</option>').join('') + '</select></div>' +
+        '<div class="azioni"><button class="btn" data-x>Annulla</button><button class="btn pri" data-si>Crea</button></div>', { chiusa: () => ok(null), classe: 'stretta' });
+      const crea = () => { const m = w.el.querySelector('[name=modello]').value || null; ok({ titolo: w.el.querySelector('[name=titolo]').value.trim() || (m ? (docs.find((d) => d.id === m) || {}).titolo : ''), modello: m }); w.chiudi(); };
+      w.el.querySelector('[data-si]').onclick = crea;
+      w.el.querySelector('[name=titolo]').onkeydown = (e) => { if (e.key === 'Enter') crea(); };
+    });
+  }
+
+  /* "Le mie attività" (punto 177): gli elementi di cui sono owner su tutte le board, divisi per scadenza.
+     Si leggono dalle board (non da D.zeno.mie, che dà solo l'inizio del periodo) per avere la scadenza vera:
+     la prima Data dell'elemento o, se manca, la fine del Periodo */
+  async function mieElenco() {
+    const io = N.Shell.utente.id, lista = []; let saltate = 0;
+    const docs = (await D.documenti.elenca('zeno')).filter((d) => !d.eliminato);
+    await Promise.all(docs.map(async (d) => {
+      let b; try { b = Z.sana(await D.zeno.carica(d.id)); } catch (e) { saltate++; return; }
+      const calc = D.zeno.calcola(b), cols = U.ordina(Object.values(b.colonne).filter((c) => !c.eliminato));
+      const pers = cols.filter((c) => c.tipo === 'persona'), st = calc.colonnaStato ? b.colonne[calc.colonnaStato] : null;
+      Object.values(b.elementi).forEach((e) => {
+        const cella = (c) => (b.celle[e.id + '|' + c.id] || {}).v;
+        if (calc.elementi[e.id] === undefined || !pers.some((c) => (cella(c) || []).includes(io))) return;
+        const s = Z.ics.scadenza(cella, cols);
+        lista.push({ board: d.id, boardTitolo: d.titolo, elemento: e.id, nome: e.nome || 'Senza nome', padre: e.padre ? (b.elementi[e.padre] || {}).nome : null, gruppo: (b.gruppi[e.gruppo] || {}).nome || '',
+          da: s ? s.da : null, scadenza: s ? s.a : null, fatto: calc.elementi[e.id] === 100, stato: st ? (st.opzioni || []).find((o) => o.id === cella(st)) : null });
+      });
+    }));
+    return { lista, saltate };
+  }
+  async function mie(el) {
+    el.innerHTML = '<div class="home"><div class="hhead"><div><p class="ey"><a href="#/">Board</a></p><h1>Le mie attività ' + N.Aiuto.i('mie') + '</h1></div><div class="acts"><label class="sw"><input type="checkbox" id="mfatti"><span>Mostra anche le completate</span></label><span id="mics" hidden><button class="btn" data-c="ics">' + ico('cal') + 'Nel calendario (.ics)</button>' + N.Aiuto.i('ics') + '</span></div></div><p class="mrisp" id="mrisp" role="status"></p><div id="mlist"><p class="muted">Carico...</p></div></div>';
+    let dati; try { dati = await mieElenco(); } catch (e) { dati = null; if (U.$('#mlist', el)) U.$('#mlist', el).innerHTML = '<p class="vuoto muted">Non riesco a leggere le attività: ' + esc(e.message || 'riprova') + '</p>'; }
+    if (!dati || !U.$('#mlist', el)) return;
+    const lista = dati.lista, oggi = U.oggi(), sett = U.piuGiorni(oggi, 7), aperte = lista.filter((x) => !x.fatto);
+    const ord = (l) => l.slice().sort((a, b) => String(a.scadenza || '9999').localeCompare(String(b.scadenza || '9999')) || String(a.nome).localeCompare(String(b.nome), 'it'));
+    const parti = [['In ritardo', aperte.filter((x) => x.scadenza && x.scadenza < oggi)], ['Oggi', aperte.filter((x) => x.scadenza === oggi)], ['Prossimi 7 giorni', aperte.filter((x) => x.scadenza > oggi && x.scadenza <= sett)], ['Più avanti', aperte.filter((x) => x.scadenza > sett)], ['Senza data', aperte.filter((x) => !x.scadenza)]];
+    const riga = (x) => '<a class="mrow" href="#/d/' + esc(encodeURIComponent(x.board)) + '" data-apri="' + esc(x.elemento) + '"><span class="ptx"><b>' + esc(x.nome) + '</b><small class="muted">' + esc(x.boardTitolo + ' - ' + (x.padre ? 'in ' + x.padre : x.gruppo)) + '</small></span>' + (x.stato ? '<span class="et" style="background:' + Z.colore(x.stato.colore) + '">' + esc(x.stato.nome) + '</span>' : '') + (x.scadenza ? Z.T.data.mostra(x.scadenza, null, null, x.fatto) : '') + '</a>';
+    const sezione = (titolo, l, aperta) => l.length ? '<details class="mie"' + (aperta ? ' open' : '') + '><summary><h2 class="sez">' + titolo + ' <span class="cnt">' + l.length + '</span></h2></summary><div class="mlist">' + ord(l).map(riga).join('') + '</div></details>' : '';
     const disegna = () => {
-      const fatti = U.$('#mfatti', el).checked;
-      const l = lista.filter((x) => fatti || x.avanzamento < 100).sort((a, b) => String(a.data || '9999').localeCompare(String(b.data || '9999')));
-      const perBoard = {}; l.forEach((x) => { (perBoard[x.board] = perBoard[x.board] || { titolo: x.boardTitolo, el: [] }).el.push(x); });
-      U.$('#mlist', el).innerHTML = l.length ? Object.keys(perBoard).map((b) => '<section class="mie"><h2 class="sez">' + esc(perBoard[b].titolo) + ' <span class="cnt">' + perBoard[b].el.length + '</span></h2><div class="mlist">' + perBoard[b].el.map((x) => '<a class="mrow" href="#/d/' + b + '" data-apri="' + x.elemento + '"><span class="ptx"><b>' + esc(x.nome) + '</b><small class="muted">' + esc(x.padre ? 'in ' + x.padre : x.gruppo || '') + '</small></span>' + (x.stato ? '<span class="et" style="background:' + x.stato.colore + '">' + esc(x.stato.nome) + '</span>' : '') + (x.data ? Z.T.data.mostra(x.data, null, null, x.avanzamento === 100) : '<span class="muted small">senza data</span>') + '</a>').join('') + '</div></section>').join('') : '<p class="vuoto muted">Nessuna attività assegnata a te' + (fatti ? '' : ' da completare') + '.</p>';
+      const fatti = U.$('#mfatti', el).checked, n = parti.map((p) => p[1].length), frasi = [];
+      if (n[0]) frasi.push(n[0] + ' in ritardo'); if (n[1]) frasi.push(n[1] + ' per oggi'); if (n[2]) frasi.push(n[2] + ' nei prossimi 7 giorni');
+      U.$('#mrisp', el).textContent = !lista.length ? '' : !aperte.length ? 'Tutte le tue attività sono completate.' : frasi.length ? frasi.join(', ') + '.' : 'Niente in ritardo e niente in scadenza nei prossimi 7 giorni.';
+      U.$('#mlist', el).innerHTML = (parti.map((p) => sezione(p[0], p[1], true)).join('') + (fatti ? sezione('Completate', lista.filter((x) => x.fatto), true) : '') ||
+        '<p class="vuoto muted">' + (lista.length ? 'Nessuna attività da completare.' : 'Nessuna attività assegnata a te. Compaiono qui gli elementi in cui sei tra gli owner, da tutte le board.') + '</p>') +
+        (dati.saltate ? '<p class="muted small">' + (dati.saltate === 1 ? '1 board non è stata letta' : dati.saltate + ' board non sono state lette') + ' (offline o non raggiungibili): le sue attività qui mancano.</p>' : '');
     };
     disegna();
+    U.$('#mics', el).hidden = !aperte.some((x) => x.scadenza);
     U.$('#mfatti', el).onchange = disegna;
-    el.onclick = (e) => { const a = e.target.closest('[data-apri]'); if (a) { try { sessionStorage.setItem('zeno:apriEl', a.dataset.apri); } catch (er) { /* */ } } };
+    el.onclick = (e) => {
+      const a = e.target.closest('[data-apri]'); if (a) { try { sessionStorage.setItem('zeno:apriEl', a.dataset.apri); } catch (er) { /* */ } }
+      if (e.target.closest('[data-c="ics"]')) {
+        const base = location.href.split('#')[0] + '#/d/';
+        Z.ics.esporta(aperte.filter((x) => x.scadenza).map((x) => ({ id: x.board + '.' + x.elemento, titolo: x.nome, da: x.da, a: x.scadenza, url: base + x.board, note: 'Board: ' + x.boardTitolo + '\n' + (x.padre ? 'Elemento: ' + x.padre : 'Gruppo: ' + x.gruppo) + (x.stato ? '\nStato: ' + x.stato.nome : '') })), 'zeno');
+      }
+    };
   }
 
   /* backup: contenuto della board con gli allegati, ripristinabile come copia */
@@ -107,11 +171,24 @@
   }
 
   N.Shell.avvia({
-    app: 'zeno', nome: 'zeno', titoloInVista: true, versioneSemina: 4, versione: '0.4', aiutoHome: 'board', guida: Z.GUIDA, motto: 'Board di lavoro semplici, da condividere con pochi collaboratori.', logo: LOGO, icoDoc: ico('table'),
+    app: 'zeno', nome: 'zeno', titoloInVista: true, versioneSemina: 4, aiutoHome: 'board', guida: Z.GUIDA, motto: 'Board di lavoro semplici, da condividere con pochi collaboratori.', logo: LOGO, icoDoc: ico('table'),
     titoloHome: 'Board', nuovo: 'Nuova board', vuoto: 'Nessuna board. Creane una con "Nuova board".',
     azioniHome: '<a class="btn" href="#/p/mie">' + ico('check') + 'Le mie attività</a>',
+    /* accesso di prova (nucleo 0.5): un pulsante per ruolo, riferito alla board di esempio "Trasloco" */
+    profiliProva: [
+      { ruolo: 'proprietario', utente: 'p-simo', icona: 'star', desc: 'Crea board, modifica, invita e gestisce i ruoli' },
+      { ruolo: 'editor', utente: 'p-giulia', icona: 'edit', desc: 'Modifica elementi, colonne e viste, e commenta' },
+      { ruolo: 'lettore', utente: 'p-marco', icona: 'eye', desc: 'Guarda, commenta ed esporta, senza modificare' }
+    ],
     semina,
-    creaContenuto: async (d) => { await D.zeno.applica(d.id, scheletro((e1, cp) => [{ t: 'cella', el: e1, col: cp, v: [N.Shell.utente.id] }])); },
+    sceltaNuovo,
+    creaContenuto: async (d, scelta) => {
+      if (scelta && scelta.modello) {
+        try { await daModello(d, scelta.modello); UI.toast('Board creata dal modello: stato, owner e date ripartono da zero'); return; }
+        catch (e) { UI.toast('Non riesco a leggere il modello: creo una board vuota', 'bad'); }
+      }
+      await D.zeno.applica(d.id, scheletro((e1, cp) => [{ t: 'cella', el: e1, col: cp, v: [N.Shell.utente.id] }]));
+    },
     apri: (doc, el, shell) => Z.apriBoard(doc, el, shell),
     pagine: { mie: { disegna: mie } },
     esportaContenuto: esporta, importaContenuto: importa

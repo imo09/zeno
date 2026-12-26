@@ -1,0 +1,6 @@
+/* nucleo - pagina dell'informativa sulla privacy (privacy.html), comune alle app */
+.inf { max-width: 720px; margin: 0 auto; padding: 28px 18px 60px; line-height: 1.55; }
+.inf h1 { font-size: 26px; margin: 0 0 4px; } .inf h2 { font-size: 18px; margin: 28px 0 8px; }
+.inf ol { padding-left: 22px; margin: 8px 0; } .inf li { margin: 6px 0; } .inf p { margin: 10px 0; }
+.inf .firma { margin-top: 36px; }
+@media (prefers-color-scheme: dark) { html:not([data-tema]) { --bg: #0B1722; --sup: #12212E; --fg: #E3E9E8; --muted: #93A2AB; } }
