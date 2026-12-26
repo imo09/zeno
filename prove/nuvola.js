@@ -4,7 +4,8 @@
 const { chromium } = require('playwright');
 const SITO = process.env.ZENO_URL || 'http://localhost:8124/', API = process.env.API || 'http://localhost:8787';
 const falliti = [], errori = []; let n = 0;
-const prova = async (nome, fn) => { n++; try { await fn(); console.log('  ok   ' + nome); } catch (e) { falliti.push(nome); console.log('  FAIL ' + nome + '\n       ' + String(e.message).split('\n')[0]); } };
+const SOLO = process.env.SOLO ? new RegExp(process.env.SOLO) : null; /* SOLO='lettura|ospite|Admin non' node prove/nuvola.js: solo le prove con quel nome */
+const prova = async (nome, fn) => { if (SOLO && !SOLO.test(nome)) return; n++; try { await fn(); console.log('  ok   ' + nome); } catch (e) { falliti.push(nome); console.log('  FAIL ' + nome + '\n       ' + String(e.message).split('\n')[0]); } };
 const attendi = (c, msg, ms) => (async () => { const t = Date.now(); while (Date.now() - t < (ms || 6000)) { if (await c()) return; await new Promise((r) => setTimeout(r, 100)); } throw new Error('timeout: ' + msg); })();
 const uguali = (a, b, m) => { if (a !== b) throw new Error(m + ': atteso ' + b + ', trovato ' + a); };
 const vero = (c, m) => { if (!c) throw new Error(m); };
@@ -140,6 +141,107 @@ const seme = Date.now().toString(36);
     const g = await pp.evaluate(() => N.D.accesso.lasciapassare('zeno').then((r) => r.gettone)); vero(/^[A-Za-z0-9._~-]{20,}$/.test(g), 'gettone');
     const c2 = await contesto(), q = await pagina(c2); await q.goto(SITO + '#/passa/' + g); await q.waitForSelector('.guscio', { timeout: 10000 }); uguali(await q.evaluate(() => location.hash + ' ' + N.Shell.utente.email), '#/ ' + ep, 'dentro, con l\'indirizzo pulito'); uguali(await q.evaluate(() => !!localStorage.getItem('np:token')), true, 'persistente come la sessione di partenza'); await c2.close();
     const c3 = await contesto(), z = await pagina(c3); await z.goto(SITO + '#/passa/' + g); await z.waitForSelector('.acard'); vero(/Il passaggio dall'altra app non è più valido/.test(await z.locator('#passo .nota').innerText()), 'già usato: accesso normale, con la spiegazione'); await c3.close(); await cp.close();
+  });
+
+  console.log('Ruoli e lettura con il link (0.7)');
+  /* i comandi della board che la pagina offre: per ogni voce, c'è o non c'è a schermo */
+  const COMANDI = { nuovo: '.ztool [data-c="nuovo"]', aggiungi: '[data-addel]', nomi: '.zt .ntx.ed', celle: '.zt td.zc.ed', trascina: '.zt tr[draggable="true"]', gruppo: '[data-c="gmenu"]', colonna: '[data-c="addcol"]', nuovoGruppo: '[data-c="addgruppo"]', titolo: '.ztit.ed',
+    selezione: '.zt [data-sel], .zt [data-selg]', commenti: '.zt .bolla', log: '[data-c="attivita"]', salvaVista: '[data-c="salvavista"]', menu: '.ztool [data-c="menu"]', aiuto: '.zb .ibtn' }, TUTTI = Object.keys(COMANDI).join(' ');
+  const quali = (p) => p.evaluate((S) => Object.keys(S).filter((k) => document.querySelector(S[k])).join(' '), COMANDI);
+  /* ciò che una pagina chiede al server e ciò che ne riceve: chiamate con le risposte, messaggi in tempo reale, chiusure della connessione */
+  const ascolta = (p) => {
+    const reg = { chiamate: [], messaggi: [], chiusure: 0 };
+    p.on('response', async (r) => { if (r.url() !== API + '/rpc') return; let f = '?', corpo = ''; try { f = JSON.parse(r.request().postData()).f; } catch (x) { /* */ } try { corpo = await r.text(); } catch (x) { /* */ } reg.chiamate.push({ f, stato: r.status(), corpo }); });
+    p.on('websocket', (ws) => { ws.on('framereceived', (d) => { if (typeof d.payload === 'string') reg.messaggi.push(d.payload); }); ws.on('close', () => { reg.chiusure++; }); });
+    return reg;
+  };
+  /* la schermata di avvio prende per sé il primo tocco: si aspetta che sia passata */
+  const pronta = async (p) => { await p.waitForSelector('.zt tr[data-el]', { timeout: 20000 }); await p.waitForFunction(() => !document.documentElement.dataset.avvio && !document.querySelector('#avvio'), null, { timeout: 10000 }); };
+  const rinomina = async (p, idEl, nome) => { await p.locator('.zt tr[data-el="' + idEl + '"] .ntx').click(); await p.waitForSelector('input.nin'); await p.fill('input.nin', nome); await p.keyboard.press('Enter'); await attendi(() => p.evaluate(() => !N.Z.aperta.inviando && !N.Z.aperta.coda.length), 'coda svuotata', 8000); };
+  const et = 'tina-' + seme + '@esempio.it', ee = 'ezio-' + seme + '@esempio.it', en = 'nora-' + seme + '@esempio.it', SEGRETO = 'Commento riservato ' + seme;
+  const ct = await contesto(), ce = await contesto(), co = await contesto(), cn = await contesto(); const t = await pagina(ct), e = await pagina(ce), o = await pagina(co), reg = ascolta(o);
+  let board = null, codice = null, primo = null, idTina = null, idEzio = null;
+  await prova('titolare ed Editor sulla board di esempio; il titolare crea il link di lettura', async () => {
+    await entra(t, et, 'Tina'); await entra(e, ee, 'Ezio'); idTina = await t.evaluate(() => N.Shell.utente.id); idEzio = await e.evaluate(() => N.Shell.utente.id);
+    await t.evaluate(() => { N.Shell.nuovo({ titolo: 'Trasloco con lettura', modello: N.Z.modelli.ESEMPIO.id, esempi: true }); }); await aperta(t, 'Trasloco con lettura'); board = await t.evaluate(() => N.Shell.doc.id);
+    uguali(await t.evaluate(() => { const P = N.Shell.permessi(); return [P.ruolo, P.titolare, P.admin, P.modifica].join(); }), 'admin,true,true,true', 'chi crea è Admin e titolare'); uguali((await t.locator('.zh-r .chip.ruolo').innerText()).trim(), 'Admin, titolare', 'ruolo nell\'intestazione'); uguali(await quali(t), TUTTI, 'comandi del titolare');
+    uguali(JSON.stringify(await t.evaluate((x) => N.D.condivisione.invita(x.id, x.e, 'editor').then((r) => ({ diretto: r.diretto })), { id: board, e: ee })), '{"diretto":true}', 'chi ha già un conto entra subito');
+    await e.reload(); await e.waitForSelector('.dcard'); await e.locator('[data-l="condivise"] .dcard', { hasText: 'Trasloco con lettura' }).click(); await pronta(e); uguali((await e.locator('.zh-r .chip.ruolo').innerText()).trim(), 'Editor', 'ruolo dell\'Editor'); uguali(await quali(e), TUTTI, 'comandi dell\'Editor');
+    primo = await t.locator('.zt tbody tr[data-el]').first().getAttribute('data-el');
+    const l = await t.evaluate((id) => N.D.condivisione.linkLettura(id, 0), board); codice = l.codice; vero(/^[A-Za-z0-9_-]{20,}$/.test(codice), 'codice di lettura');
+    const d = await t.evaluate((id) => N.D.zeno.carica(id), board); vero(Object.keys(d.commenti).length === 3 && d.storico.length === 3, 'la board ha commenti e storico');
+  });
+  await prova('link di lettura aperto senza conto: la board in sola lettura, tutte le viste, il dettaglio, nessun comando vietato, nessuna email', async () => {
+    await o.goto(SITO + '#/leggi/' + codice); await o.waitForSelector('header.top.osp', { timeout: 20000 }); await pronta(o);
+    uguali(await o.evaluate(() => [!!N.Shell.utente, N.Shell.doc.ruolo, localStorage.getItem('np:token'), sessionStorage.getItem('np:token'), document.querySelector('.ztit').textContent].join()), 'false,ospite,,,Trasloco con lettura', 'ospite senza conto');
+    uguali(await quali(o), '', 'nessun comando di chi è nel documento'); uguali(await o.locator('.zh-r .chip.ruolo, [data-vista], a[href="#/p/mie"], #top #stato, #top .me').count(), 0, 'né ruolo, né viste salvate, né "Le mie attività"'); uguali((await o.locator('#top .chip.ruolo').innerText()).trim(), 'Sola lettura', '"Sola lettura"');
+    uguali(await o.locator('.zt tbody tr[data-el]').count(), await t.locator('.zt tbody tr[data-el]').count(), 'le stesse righe del titolare');
+    for (const k of ['kanban', 'calendario', 'timeline', 'tabella']) { await o.locator('.zt-tab[data-c="' + k + '"]').click(); await o.waitForSelector('.zcorpo.v-' + k + ' > *'); }
+    uguali(await o.locator('.kcard[draggable="true"], [data-c="kadd"]').count(), 0, 'niente trascinamento'); await o.fill('#zcerca', 'zzz-niente'); await o.waitForSelector('.zcorpo .vuoto'); await o.fill('#zcerca', ''); await o.waitForSelector('.zt tr[data-el]');
+    /* dettaglio in lettura: campi fermi, niente commenti né storico */
+    await o.locator('.zt tr[data-el="' + primo + '"] .ntx').click(); await o.waitForSelector('.zdet.aperto'); uguali(await o.locator('input.nin, .zdet .cnew, .zdet .com, .zdet .sto, .zdet [data-dmenu], .zdet .zc.ed, .zdet [data-tab="commenti"], .zdet [data-tab="storico"]').count(), 0, 'dettaglio senza comandi, commenti e storico'); vero(await o.locator('.zdet .dnome').evaluate((x) => x.readOnly), 'nome fermo'); await o.locator('.zdet [data-chiudi]').click();
+    uguali(await o.evaluate(() => [/@esempio\.it/.test(document.documentElement.innerHTML), Object.values(N.Shell.persone).some((x) => x.email)].join()), 'false,false', 'nessuna email a schermo né nei dati tenuti dall\'app');
+  });
+  await prova('ospite con il server: nomi e immagini dei collaboratori, mai le email', async () => {
+    /* che cosa dà il server a chi si presenta con il codice di lettura, chiesto senza passare dallo strato dati */
+    const dalServer = await o.evaluate(async (cod) => { const r = await fetch(N.Nuvola.api + '/rpc', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Lettura ' + cod }, body: JSON.stringify({ f: 'profilo.leggi', a: [], app: 'zeno', tab: N.Nuvola.scheda }) }); return (await r.json()).r; }, codice);
+    uguali(Object.values(dalServer).map((x) => Object.keys(x).sort().join('+') + '=' + x.nome).sort().join(), 'avatar+id+nome=Ezio,avatar+id+nome=Tina', 'dal server: nome e immagine dei due collaboratori, nient\'altro');
+    /* gli stessi nomi a schermo: intestazione, filtro per owner, celle */
+    uguali(Object.keys(await o.evaluate(() => N.D.profilo.leggi())).length, 2, 'lo strato dati li chiede al server anche per l\'ospite (il server li dà: Tina ed Ezio)');
+    uguali(await o.locator('.zmem').getAttribute('title'), 'Tina, Ezio', 'nomi dei collaboratori nell\'intestazione, il titolare per primo'); uguali(await o.locator('.zmem .av').count(), 2, 'immagini dei collaboratori');
+    await o.locator('.ztool [data-c="persone"]').click(); await o.waitForSelector('.ppers'); uguali((await o.locator('.ppers .pavb small').allInnerTexts()).join(), 'Tina,Ezio', 'filtro per owner'); await o.keyboard.press('Escape');
+    vero((await o.locator('.zt td.t-persona .pn').allInnerTexts()).includes('Tina'), 'nome dell\'owner nelle celle'); uguali(await o.evaluate(() => [/@esempio\.it/.test(document.documentElement.innerHTML), Object.values(N.Shell.persone).some((x) => x.email)].join()), 'false,false', 'mai le email');
+  });
+  await prova('mentre l\'ospite guarda un Editor modifica e commenta: le modifiche arrivano, i commenti e lo storico non sono mai ricevuti, nessuna chiamata rifiutata', async () => {
+    await rinomina(e, primo, 'Cambiato da Ezio mentre un ospite guarda');
+    await attendi(async () => (await o.locator('.zt tr[data-el="' + primo + '"] .ntx').innerText()) === 'Cambiato da Ezio mentre un ospite guarda', 'modifica arrivata all\'ospite', 10000);
+    const letture = reg.chiamate.filter((x) => x.f === 'zeno.carica').length;
+    await e.locator('.zt tr[data-el="' + primo + '"] [data-c="commenti"]').click({ force: true }); await e.waitForSelector('.zdet .cnew'); await e.fill('.zdet .cnew textarea', SEGRETO); await e.locator('.zdet .cnew button').click();
+    await attendi(() => t.evaluate((x) => N.D.zeno.carica(x.id).then((b) => Object.values(b.commenti).some((c) => c.testo === x.s)), { id: board, s: SEGRETO }), 'commento sul server', 8000);
+    await attendi(() => reg.chiamate.filter((x) => x.f === 'zeno.carica').length > letture, 'l\'ospite ha riletto la board', 10000); await o.waitForTimeout(300);
+    uguali(await o.evaluate(() => [Object.keys(N.Z.aperta.dati.commenti).length, N.Z.aperta.dati.storico.length, document.querySelectorAll('.bolla').length].join()), '0,0,0', 'nella pagina niente commenti né storico');
+    const fuori = reg.chiamate.filter((x) => !['documenti.apri', 'zeno.carica', 'profilo.leggi', 'file.url', 'zeno.avanzamento'].includes(x.f)).map((x) => x.f), rifiutate = reg.chiamate.filter((x) => x.stato !== 200 || /"errore"/.test(x.corpo)).map((x) => x.f + ' ' + x.corpo.slice(0, 80));
+    uguali(fuori.join(), '', 'solo le chiamate dell\'ospite'); uguali(rifiutate.join('; '), '', 'nessuna chiamata rifiutata'); vero(reg.chiamate.filter((x) => x.f === 'zeno.carica').length >= 3, 'board riletta a ogni modifica');
+    const tutto = reg.chiamate.map((x) => x.corpo).concat(reg.messaggi).join('\n'), board0 = reg.chiamate.filter((x) => x.f === 'zeno.carica').map((x) => JSON.parse(x.corpo).r);
+    vero(board0.every((b) => Object.keys(b.commenti).length === 0 && b.storico.length === 0 && Object.keys(b.elementi).length > 10), 'ogni risposta porta la board senza commenti e senza storico'); vero(!tutto.includes(SEGRETO) && !/@esempio\.it/.test(tutto), 'né il commento né un\'email in ciò che l\'ospite riceve');
+    vero(reg.messaggi.some((m) => /"cosa":"zeno"/.test(m)), 'gli avvisi di modifica arrivano in tempo reale'); await attendi(async () => (await t.locator('#pres .chip.osp').innerText().catch(() => '')).trim() === '1', 'il titolare vede che un ospite sta leggendo', 12000);
+    /* anche chiedendolo da dentro la pagina, il server non dà all'ospite ciò che non è suo */
+    uguali(await o.evaluate((id) => Promise.all([() => N.D.zeno.applica(id, [{ t: 'agg', tab: 'elementi', id: 'x', dati: { nome: 'No' } }]), () => N.D.zeno.viste(id), () => N.D.zeno.salvaVista({ id: 'v-ospite', board: id, nome: 'No', tipo: 'tabella', filtri: [], nascoste: [] }), () => N.D.condivisione.membri(id), () => N.D.zeno.mie(), () => N.D.zeno.importa(id, {})].map((f) => f().then(() => 'ok', (er) => er.codice))).then((l) => l.join()), board), 'accesso,accesso,accesso,accesso,accesso,accesso', 'scritture, viste, membri e attività rifiutate');
+  });
+  await prova('lettura spenta mentre l\'ospite guarda: la board si chiude con un messaggio chiaro; riaccenderla non fa tornare valido il link', async () => {
+    await o.locator('.zt tr[data-el="' + primo + '"] .ntx').click(); await o.waitForSelector('.zdet.aperto'); await o.locator('.ztool [data-c="ordina"]').click(); await o.waitForSelector('.pop');
+    uguali(JSON.stringify(await t.evaluate((id) => N.D.condivisione.lettura(id, false), board)), '{"lettura":false}', 'lettura spenta');
+    await o.waitForSelector('.acard .apasso', { timeout: 15000 }); const m = await o.locator('.acard').innerText(); vero(/Questo link non vale più/.test(m) && /la lettura con il link è stata spenta/.test(m), 'messaggio chiaro: ' + m.replace(/\s+/g, ' ').slice(0, 120));
+    uguali(await o.locator('.zb, .zdet, .pop, .modale').count(), 0, 'board, dettaglio e menu chiusi'); uguali(await o.evaluate(() => [!!N.Shell.ospite, !!N.Shell.vista, N.D.ospite.codice].join()), 'false,false,', 'fuori dalla modalità ospite'); uguali((await o.locator('#toasts').innerText().catch(() => '')).trim(), '', 'nessun errore a schermo');
+    uguali(JSON.stringify(await t.evaluate((id) => N.D.condivisione.lettura(id, true), board)), '{"lettura":true}', 'lettura riaccesa'); await o.reload(); await o.waitForSelector('.acard .apasso', { timeout: 15000 }); vero(/non vale più/.test(await o.locator('.acard').innerText()), 'il link caduto resta caduto'); await co.close();
+  });
+  await prova('invito via email aperto come ospite, poi "Accedi per modificare": codice all\'indirizzo invitato, nome, e la board si modifica davvero come Editor', async () => {
+    const inv = await t.evaluate((x) => N.D.condivisione.invita(x.id, x.e, 'editor'), { id: board, e: en }); uguali(inv.diretto, false, 'indirizzo senza conto: invito in attesa'); vero(inv.invitoProva && /^[A-Za-z0-9._~-]{20,}$/.test(inv.invitoProva.token), 'link dell\'invito');
+    const q = await pagina(cn), rq = ascolta(q); await q.goto(SITO + '#/invito/' + inv.invitoProva.token); await q.waitForSelector('header.top.osp', { timeout: 20000 }); await pronta(q);
+    uguali(await q.evaluate(() => [!!N.Shell.utente, N.Shell.doc.ruolo].join()), 'false,ospite', 'dal link dell\'invito si legge come ospite'); uguali(await quali(q), '', 'nessun comando prima di accedere'); vero(!rq.chiamate.map((x) => x.corpo).join('\n').includes(SEGRETO), 'i commenti non arrivano prima dell\'accesso');
+    await q.getByRole('button', { name: 'Accedi per modificare' }).click(); await q.waitForSelector('.modale [data-ok]'); const testo = await q.locator('.modale').innerText(); vero(/n\*+@esempio\.it/.test(testo) && !testo.includes(en) && /come Editor/.test(testo), 'indirizzo mascherato: ' + testo.replace(/\s+/g, ' ').slice(0, 140));
+    const [risp] = await Promise.all([q.waitForResponse((r) => r.url() === API + '/rpc' && (r.request().postData() || '').includes('invito.codice')), q.locator('.modale [data-ok]').click()]); await q.waitForSelector('#i-cod'); await q.fill('#i-cod', (await risp.json()).r.codiceProva);
+    await q.waitForSelector('.modale input:not(#i-cod)', { timeout: 10000 }); await q.fill('.modale input', 'Nora'); await q.getByRole('button', { name: 'Salva' }).click(); await q.waitForSelector('.acard [data-dopo]', { timeout: 10000 }); await q.getByRole('button', { name: 'Più tardi' }).click();
+    await q.waitForSelector('.zt .ntx.ed', { timeout: 20000 }); uguali(await q.evaluate(() => [location.hash.split('/')[1], N.Shell.utente.email, N.Shell.doc.ruolo, !!N.Shell.ospite, N.Z.aperta.puoModificare].join()), ['d', en, 'editor', 'false', 'true'].join(), 'dentro la board come Editor'); uguali(await quali(q), TUTTI, 'comandi dell\'Editor');
+    await rinomina(q, primo, 'Modificato da Nora dopo l\'accesso'); await attendi(async () => (await t.locator('.zt tr[data-el="' + primo + '"] .ntx').innerText()) === 'Modificato da Nora dopo l\'accesso', 'la modifica arriva al titolare', 10000);
+    const nora = await q.evaluate(() => N.Shell.utente.id); uguali(await t.evaluate((x) => N.D.zeno.carica(x.id).then((b) => { const s = b.storico[b.storico.length - 1]; return [s.col, s.dopo, s.da === x.chi].join(); }), { id: board, chi: nora }), 'nome,Modificato da Nora dopo l\'accesso,true', 'modifica nel log a suo nome');
+    vero(await q.evaluate((s) => Object.values(N.Z.aperta.dati.commenti).some((c) => c.testo === s), SEGRETO), 'da Editor i commenti si vedono'); await cn.close();
+  });
+  await prova('Admin non titolare: fa ciò che prima faceva solo il proprietario (link di lettura, contenuto della board, cestino), ma non elimina per sempre', async () => {
+    const prove = (p) => p.evaluate((id) => Promise.all([() => N.D.zeno.carica(id).then((b) => N.D.zeno.importa(id, b)), () => N.D.condivisione.linkLettura(id, 7), () => N.D.documenti.elimina(id).then(() => N.D.documenti.ripristina(id))].map((f) => f().then(() => 'ok', (er) => er.codice))).then((l) => l.join()), board);
+    uguali(await prove(e), 'permesso,permesso,permesso', 'da Editor: no');
+    await t.evaluate((x) => N.D.condivisione.cambiaRuolo(x.id, x.u, 'admin'), { id: board, u: idEzio }); await attendi(async () => (await e.locator('.zh-r .chip.ruolo').innerText().catch(() => '')).trim() === 'Admin', 'ruolo Admin a board aperta', 12000); await pronta(e);
+    uguali(await e.evaluate(() => { const P = N.Shell.permessi(); return [P.admin, P.titolare, P.modifica].join(); }), 'true,false,true', 'Admin, non titolare'); uguali(await quali(e), TUTTI, 'comandi della board');
+    /* da Condividi: la sezione "Lettura con il link" c'è e il link si crea */
+    await e.locator('#top [data-c="condividi"]').click(); await e.waitForSelector('.modale [data-s="lettura"]'); await e.locator('.modale [data-s="lettura"] summary').click(); await e.selectOption('#clett [name=giorni]', '0'); await e.locator('#clett button').click(); await e.waitForSelector('#clinkl .lrow input');
+    const link = await e.locator('#clinkl .lrow input').first().inputValue(); vero(new RegExp('#/leggi/[A-Za-z0-9_-]{20,}$').test(link), 'link di lettura creato dall\'Admin: ' + link); await e.keyboard.press('Escape'); if (await e.locator('.modale').count()) await e.locator('.modale [data-x]').first().click(); await e.waitForSelector('.modale', { state: 'detached' });
+    /* il link dell'Admin si apre davvero, senza conto */
+    const c5 = await contesto(), g = await pagina(c5); await g.goto(SITO + '#/leggi/' + link.split('#/leggi/')[1]); await g.waitForSelector('header.top.osp', { timeout: 20000 }); await pronta(g); uguali(await quali(g), '', 'sola lettura'); await c5.close();
+    /* contenuto della board sostituito in un colpo (importa) e cestino */
+    uguali(await e.evaluate((x) => N.D.zeno.carica(x.id).then((b) => { b.elementi[x.el].nome = 'Riscritto dall\'Admin'; return N.D.zeno.importa(x.id, b); }).then(() => N.D.zeno.carica(x.id)).then((b) => b.elementi[x.el].nome + ',' + b.storico.length), { id: board, el: primo }), 'Riscritto dall\'Admin,0', 'importa da Admin non titolare');
+    uguali(await e.evaluate((id) => N.D.documenti.elimina(id).then(() => N.D.documenti.distruggi(id)).then(() => 'ok', (er) => er.codice), board), 'permesso', 'eliminare per sempre resta al titolare'); uguali(await e.evaluate((id) => N.D.documenti.ripristina(id).then(() => N.D.documenti.apri(id)).then((d) => String(d.eliminato || '')), board), '', 'ripristinata dall\'Admin');
+    await e.goto(SITO + '#/'); await e.waitForSelector('.home .dcard'); uguali(await e.locator('[data-l="mie"] .dcard', { hasText: 'Trasloco con lettura' }).count(), 1, 'la board è tra le "Tue" dell\'Admin');
+    await ct.close(); await ce.close();
   });
 
   await b.close();

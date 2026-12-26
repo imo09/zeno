@@ -633,6 +633,9 @@ const vero = (c, m) => { if (!c) throw new Error(m); };
   for (const ruolo of ['Admin', 'Editor', 'Lettore']) await prova('matrice dei comandi, ' + ruolo + ': compare solo ciò che il ruolo può fare, in ogni vista e nel dettaglio', async () => {
     const c2 = await nuovoCtx(), p = await entra(c2, ruolo); await apri(p, 'Trasloco'); await matrice(p, ATTESE[ruolo]);
     uguali(await p.evaluate(() => { const P = N.Z.aperta.permessi; return [P.modifica, P.commenta, P.esporta, N.Z.aperta.scrive].join(); }), { Admin: 'true,true,true,true', Editor: 'true,true,true,true', Lettore: 'false,true,true,true' }[ruolo], 'permessi della board');
+    /* il Lettore scrive davvero un commento; una modifica mandata comunque viene rifiutata, e l'app lo dice invece di perderla in silenzio */
+    if (ruolo === 'Lettore') { await p.locator('.zt tr[data-el="e3"] [data-c="commenti"]').click({ force: true }); await p.waitForSelector('.zdet .cnew'); await p.fill('.zdet .cnew textarea', 'Scritto da un Lettore'); await p.locator('.zdet .cnew button').click(); await fermo(p); uguali(await p.locator('.zdet .com').count(), 1, 'commento a schermo'); uguali(await p.locator('.zdet .cdel').count(), 1, 'il proprio commento si può eliminare');
+      await p.evaluate(() => N.Z.aperta.invia({ t: 'agg', tab: 'elementi', id: 'e3', dati: { nome: 'No' } })); await fermo(p); uguali(await p.evaluate(async () => { const b = await N.D.zeno.carica('z-trasloco'); return [b.elementi.e3.nome === 'No', Object.values(b.commenti).filter((c) => c.testo === 'Scritto da un Lettore' && c.autore === 'p-marco').length, N.Z.aperta.nonInviate.length].join(); }), 'false,1,1', 'commento salvato, modifica rifiutata e segnalata'); vero(/rifiutate/.test(await toast(p)), 'avviso'); }
     await c2.close();
   });
   await prova('matrice dei comandi, ospite: tutte le viste e il dettaglio in lettura, nessun comando che non può usare', async () => {
