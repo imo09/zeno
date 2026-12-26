@@ -116,8 +116,7 @@
     await D.zeno.importa(d.id, b);
   }
 
-  /* dati di prova: board di Simo condivisa con Giulia (Editor) e Marco (Lettore), board di Giulia condivisa con Simo */
-  /* dati di prova (versione 4): board di Simo condivisa con Giulia (Editor) e Marco (Lettore), board di Giulia condivisa con Simo */
+  /* dati di prova (versione 4): board di Simo (titolare, quindi Admin) condivisa con Giulia (Editor) e Marco (Lettore), board di Giulia condivisa con Simo */
   async function semina({ D, entraCome, membro }) {
     for (const id of ['z-trasloco', 'z-blog']) { await N.KV.del('z:' + id); await D._mutaTab('documenti', (t) => { delete t[id]; }); await D._mutaTab('membri', (m) => { Object.keys(m).forEach((k) => { if (k.indexOf(id + '|') === 0) delete m[k]; }); }); }
     let og = 0;
@@ -181,7 +180,7 @@
     /* accesso di prova (nucleo 0.5): un pulsante per ruolo, riferito alla board di esempio "Trasloco" */
     profiliProva: [
       { ruolo: 'admin', utente: 'p-simo', icona: 'star', desc: 'Crea board, modifica, invita e gestisce i ruoli' },
-      { ruolo: 'editor', utente: 'p-giulia', icona: 'edit', desc: 'Modifica elementi, colonne e viste, e commenta' },
+      { ruolo: 'editor', utente: 'p-giulia', icona: 'edit', desc: 'Modifica, commenta, invita Editor e Lettori' },
       { ruolo: 'lettore', utente: 'p-marco', icona: 'eye', desc: 'Guarda, commenta ed esporta, senza modificare' }
     ],
     semina,
