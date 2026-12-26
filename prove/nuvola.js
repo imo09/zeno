@@ -34,6 +34,7 @@ const seme = Date.now().toString(36);
   console.log('Accesso');
   await prova('modalità nuvola, accesso con codice, home vuota', async () => {
     await entra(a, ea, 'Anna'); uguali(await a.evaluate(() => N.D.modo), 'nuvola', 'modo'); uguali(await a.locator('.dcard').count(), 0, 'nessuna board di esempio');
+    await a.waitForSelector('.home .benv'); uguali(await a.locator('.benv [data-esempio]').count(), 1, 'benvenuto con "Apri un esempio completo"'); uguali(await a.locator('.mo-home').count(), 0, 'il benvenuto prende il posto della striscia');
     await entra(bb, eb, 'Bruno');
   });
 
@@ -90,12 +91,34 @@ const seme = Date.now().toString(36);
     const [dl] = await Promise.all([a.waitForEvent('download'), a.locator('[data-c="ics"]').click()]); const t = require('fs').readFileSync(await dl.path(), 'utf8');
     vero(/BEGIN:VEVENT/.test(t) && /DTSTART;VALUE=DATE:20300111/.test(t) && /DTEND;VALUE=DATE:20300112/.test(t), 'evento nel file');
   });
-  await prova('board da un modello: struttura copiata, stato e date da zero, identificativi validi', async () => {
-    await a.evaluate((id) => N.Shell.nuovo({ titolo: 'Da modello', modello: id }), docId); await a.waitForFunction(() => document.querySelector('.ztit') && document.querySelector('.ztit').textContent === 'Da modello', null, { timeout: 15000 }); await a.waitForSelector('.zt tr[data-el]', { timeout: 15000 });
+  await prova('board da una tua board: struttura copiata, stato e date da zero, identificativi validi', async () => {
+    await a.evaluate((id) => N.Shell.nuovo({ titolo: 'Da modello', copia: id }), docId); await a.waitForFunction(() => document.querySelector('.ztit') && document.querySelector('.ztit').textContent === 'Da modello', null, { timeout: 15000 }); await a.waitForSelector('.zt tr[data-el]', { timeout: 15000 });
     const r = await a.evaluate(async (id) => { const n = await N.D.zeno.carica(N.Shell.doc.id), o = await N.D.zeno.carica(id), vivi = (b) => Object.values(b.elementi).filter((e) => !e.eliminato).map((e) => e.nome).sort().join('|');
       return { diversa: N.Shell.doc.id !== id, stessi: vivi(n) === vivi(o), colonne: Object.keys(n.colonne).length === Object.values(o.colonne).filter((c) => !c.eliminato).length, celle: Object.keys(n.celle).length, storico: n.storico.length,
         id: ['gruppi', 'colonne', 'elementi'].every((t) => Object.keys(n[t]).every((k) => /^[A-Za-z0-9_-]{1,64}$/.test(k) && !o[t][k])) }; }, docId);
     vero(r.diversa && r.stessi && r.colonne, 'struttura: ' + JSON.stringify(r)); uguali(r.celle, 0, 'stato, owner e date non copiati'); uguali(r.storico, 0, 'log vuoto'); vero(r.id, 'identificativi nuovi e validi');
+  });
+  console.log('Punti di partenza (0.7)');
+  const aperta = (p, titolo) => p.waitForFunction((t) => { const x = document.querySelector('.ztit'); return !!x && x.textContent === t && !!N.Shell.doc && N.Shell.doc.titolo === t && !!N.Z.aperta && N.Z.aperta.id === N.Shell.doc.id && !!document.querySelector('#zcorpo > *'); }, titolo, { timeout: 20000 });
+  /* la board riletta dal server: struttura, autori, viste salvate e descrizione */
+  const riletta = (p) => p.evaluate(async () => { const id = N.Shell.doc.id, io = N.Shell.utente.id, d = await N.D.zeno.carica(id), doc = await N.D.documenti.apri(id), viste = await N.D.zeno.viste(id), autori = new Set();
+    ['gruppi', 'colonne', 'elementi', 'celle', 'commenti'].forEach((t) => Object.values(d[t]).forEach((x) => { autori.add(x.da); if (t === 'commenti') autori.add(x.autore); })); d.storico.forEach((s) => autori.add(s.da));
+    return { gruppi: Object.keys(d.gruppi).length, colonne: Object.keys(d.colonne).length, elementi: Object.keys(d.elementi).length, celle: Object.keys(d.celle).length, commenti: Object.keys(d.commenti).length, storico: d.storico.length, autori: [...autori].join(), io,
+      viste: viste.map((v) => v.nome).join('|'), visteOk: viste.every((v) => v.board === id && v.filtri.every((f) => !!d.colonne[f.col]) && v.nascoste.every((c) => !!d.colonne[c])), descrizione: doc.descrizione || '', ritardi: !!document.querySelector('.zrit') }; });
+  await prova('modello del catalogo con righe di esempio: board scritta sul server, viste salvate, descrizione, log vuoto', async () => {
+    await a.evaluate(() => { N.Shell.nuovo({ titolo: 'Trattative nuvola', modello: 'trattative', esempi: true }); }); await aperta(a, 'Trattative nuvola'); const r = await riletta(a);
+    uguali([r.gruppi, r.colonne, r.elementi].join(), '3,8,8', 'gruppi, colonne, elementi'); vero(r.celle > 40, 'celle: ' + r.celle); uguali(r.storico, 0, 'log vuoto'); uguali(r.autori, r.io, 'unico autore');
+    uguali(r.viste, 'Da ricontattare|Aperte per valore', 'viste salvate'); vero(r.visteOk, 'viste legate alle colonne nuove'); vero(/Ogni trattativa/.test(r.descrizione), 'descrizione'); uguali(r.ritardi, false, 'nessun ritardo');
+    uguali(await righe(a), 8, 'righe a schermo'); uguali((await a.locator('[data-vista]').allInnerTexts()).map((t) => t.trim()).join('|'), 'Da ricontattare|Aperte per valore', 'schede delle viste');
+  });
+  await prova('modello senza righe di esempio: solo gruppi, colonne e viste', async () => {
+    await a.evaluate(() => { N.Shell.nuovo({ titolo: 'Evento nuvola', modello: 'evento', esempi: false }); }); await aperta(a, 'Evento nuvola'); const r = await riletta(a);
+    uguali([r.gruppi, r.colonne, r.elementi, r.celle, r.storico].join(), '5,7,0,0,0', 'gruppi, colonne, elementi, celle, log'); uguali(r.viste, 'Da confermare|Voci di spesa', 'viste salvate'); uguali(r.autori, r.io, 'unico autore');
+  });
+  await prova('esempio completo "Trasloco": unico autore, commenti e modifiche nel log, un ritardo', async () => {
+    await a.evaluate(() => { N.Shell.nuovo({ titolo: 'Trasloco', modello: N.Z.modelli.ESEMPIO.id, esempi: true }); }); await aperta(a, 'Trasloco'); const r = await riletta(a);
+    uguali([r.gruppi, r.colonne, r.commenti, r.storico].join(), '3,11,3,3', 'gruppi, colonne, commenti, righe del log'); vero(r.elementi >= 22, 'elementi e sotto-elementi: ' + r.elementi); uguali(r.autori, r.io, 'unico autore');
+    uguali(r.viste, 'Le mie attività|Costi e ricevute|Piano per mesi', 'viste salvate'); vero(r.visteOk, 'viste legate alle colonne'); uguali(r.ritardi, true, 'un elemento in ritardo'); uguali(await righe(a), 14, 'righe a schermo');
   });
   await prova('Esci: torna la schermata di accesso', async () => { await a.evaluate(async () => { await N.D.accesso.esci(); N.Shell.utente = null; N.Shell.vai(''); N.Shell.disegna(); }); await a.waitForSelector('.acard'); uguali(await a.evaluate(() => localStorage.getItem('np:token')), null, 'gettone tolto'); });
 

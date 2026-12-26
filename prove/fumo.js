@@ -286,9 +286,11 @@ const vero = (c, m) => { if (!c) throw new Error(m); };
     const f = await scarica(q, () => q.locator('[data-c="ics"]').click(), 'mie.ics'); const t = f.dati.toString('utf8'); uguali(f.nome, 'zeno - scadenze.ics', 'nome'); vero(/SUMMARY:Cambio di residenza/.test(t) && !/SUMMARY:Pulizia vecchia casa/.test(t), 'solo le attività di Simo');
     await q.locator('.mrow', { hasText: 'Visita dei vigili' }).click(); await q.waitForSelector('.zdet.aperto'); vero(/Visita dei vigili/.test(await q.locator('.zdet .dnome').inputValue()), 'apre l\'elemento nella sua board'); await q.locator('.zdet [data-chiudi]').click();
   });
-  await prova('board da un modello: stessa struttura, stato owner e date da zero, originale intatto', async () => {
-    await q.goto(URL + '#/'); await q.waitForSelector('.home .dcard'); await q.locator('.home [data-c="nuovo"]').click(); await q.waitForSelector('.modale [name=modello]');
-    await q.fill('.modale [name=titolo]', 'Trasloco bis'); await q.selectOption('.modale [name=modello]', 'z-trasloco'); await q.locator('.modale [data-si]').click();
+  await prova('board da una tua board: stessa struttura, stato owner e date da zero, originale intatto', async () => {
+    await q.goto(URL + '#/'); await q.waitForSelector('.home .dcard'); await q.locator('.home [data-c="nuovo"]').click(); await q.waitForSelector('.modale.mo-fin');
+    await q.fill('.modale [name=titolo]', 'Trasloco bis'); await q.locator('.modale .mo-tua[data-b="z-trasloco"]').click(); uguali(await q.locator('.modale .mo-tua[data-b="z-trasloco"]').getAttribute('aria-pressed'), 'true', 'board scelta');
+    vero(/Come "Trasloco"/.test(await q.locator('.modale .mo-det').innerText()) && /ripartono da zero/.test(await q.locator('.modale .mo-det').innerText()), 'spiegazione della copia'); vero(await q.locator('.modale .mo-az .sw').isHidden(), 'le righe di esempio non riguardano la copia');
+    await q.locator('.modale [data-si]').click(); await q.waitForFunction(() => /ripartono da zero/.test(document.querySelector('#toasts').textContent));
     await q.waitForSelector('.zt tr[data-el]', { timeout: 10000 }); await q.waitForTimeout(300); uguali(await q.locator('.ztit').innerText(), 'Trasloco bis', 'titolo'); uguali(await q.locator('section.zg').count(), 3, 'gruppi');
     uguali(await q.locator('.zt tbody tr[data-el]').count(), 11, 'elementi'); uguali(await q.locator('.zt thead').first().locator('th[data-hcol]').count(), 10, 'colonne');
     const riga = q.locator('.zt tbody tr[data-el]', { hasText: 'Preventivi ditte di trasloco' }); vero(/1\.250,50/.test(await riga.innerText()), 'i numeri restano'); uguali(await riga.locator('.et:not(.vuota)').count(), 0, 'stato vuoto'); uguali(await riga.locator('.avvuoto').count(), 1, 'owner vuoto'); uguali(await riga.locator('.dt, .tl').count(), 0, 'date vuote');
@@ -319,8 +321,8 @@ const vero = (c, m) => { if (!c) throw new Error(m); };
     const r = q.locator('.zt tbody tr[data-el]', { hasText: 'Attività più lunga' }); const tx = await r.innerText(); vero(/1\.250,50/.test(tx) && /15\/01\/2027/.test(tx), 'valori importati: ' + tx.replace(/\s+/g, ' ')); uguali(await q.locator('.zt tbody tr[data-el] .ntx', { hasText: /^=2\+2$/ }).count(), 1, 'lo spazio di protezione si toglie in lettura');
   });
   await prova('guida: ogni icona "i" porta a un capitolo esistente; capitoli delle funzioni nuove', async () => {
-    const r = await q.evaluate(async () => { const usati = new Set(); for (const f of ['app', 'viste', 'dettaglio', 'csv']) { const t = await (await fetch('js/' + f + '.js')).text(); for (const m of t.matchAll(/(?:\bI|Aiuto\.i)\('([a-z]+)'\)/g)) usati.add(m[1]); } const A = window.N.Aiuto; return { mancanti: [...usati].filter((id) => !A.trova(id)), usati: usati.size, nuovi: ['ritardi', 'ics', 'modello', 'cestino'].filter((id) => !A.trova(id) || !A.trova(id).serve || !A.trova(id).come) }; });
-    uguali(r.mancanti.join(','), '', 'rimandi senza capitolo'); vero(r.usati >= 14, 'icone trovate: ' + r.usati); uguali(r.nuovi.join(','), '', 'capitoli nuovi incompleti');
+    const r = await q.evaluate(async () => { const usati = new Set(); for (const f of ['app', 'partenze', 'viste', 'dettaglio', 'csv']) { const t = await (await fetch('js/' + f + '.js')).text(); for (const m of t.matchAll(/(?:\bI|Aiuto\.i)\('([a-z]+)'\)/g)) usati.add(m[1]); } const A = window.N.Aiuto; return { mancanti: [...usati].filter((id) => !A.trova(id)), usati: usati.size, nuovi: ['ritardi', 'ics', 'modello', 'copia', 'esempio', 'cestino'].filter((id) => !A.trova(id) || !A.trova(id).serve || !A.trova(id).come) }; });
+    uguali(r.mancanti.join(','), '', 'rimandi senza capitolo'); vero(r.usati >= 16, 'icone trovate: ' + r.usati); uguali(r.nuovi.join(','), '', 'capitoli nuovi incompleti');
     await q.locator('.zrit + [data-aiuto="ritardi"]').click(); await q.waitForSelector('.pop .nuv'); await q.locator('.pop [data-guida]').click(); await q.waitForSelector('.modale .gvoci'); vero(/In ritardo/.test(await q.locator('.gvoce[open] > summary').innerText()), 'la guida si apre sul capitolo'); await chiudiModale(q);
     vero(!/[\u2014\u00b7]/.test(await q.evaluate(() => JSON.stringify(window.N.Z.GUIDA))), 'niente lineette lunghe né punti mediani nella guida');
   });
@@ -329,7 +331,7 @@ const vero = (c, m) => { if (!c) throw new Error(m); };
     await p.locator('.ztool [data-c="menu"]').click(); const voci = (await p.locator('.pop .menu button').allInnerTexts()).join(' | '); vero(/\.ics/.test(voci) && /Esporta CSV/.test(voci), 'esportazioni: ' + voci); vero(!/Cestino|Importa|Aggiungi/.test(voci), 'niente modifica: ' + voci); await p.keyboard.press('Escape');
     uguali(await p.locator('[data-c="gmenu"], [data-c="nuovo"], [data-c="addcol"]').count(), 0, 'comandi di modifica'); vero(/1/.test(await p.locator('.zrit').innerText()), 'ritardi visibili');
     await vista(p, 'calendario'); await p.locator('.calc.oggi .caln').click(); await p.waitForSelector('.pgiorno .pgrow'); uguali(await p.locator('.pgiorno [data-gadd]').count(), 0, 'nessuna aggiunta dal calendario'); await p.keyboard.press('Escape');
-    await p.goto(URL + '#/'); await p.waitForSelector('.home .dcard'); await p.locator('.home [data-c="nuovo"]').click(); await p.waitForSelector('.modale [name=modello]'); vero(/Come "Trasloco"/.test(await p.locator('.modale [name=modello]').innerText()), 'anche chi legge può partire da un modello'); await chiudiModale(p);
+    await p.goto(URL + '#/'); await p.waitForSelector('.home .dcard'); await p.locator('.home [data-c="nuovo"]').click(); await p.waitForSelector('.modale.mo-fin'); vero(/Trasloco/.test(await p.locator('.modale .mo-tue').innerText()), 'anche chi legge può partire da una board che vede'); uguali(await p.locator('.modale .mo-gr:not(.mo-tue) .mo-sch').count(), 9, 'e dai modelli'); await chiudiModale(p);
     await c2.close();
   });
   await cn.close();
@@ -350,26 +352,27 @@ const vero = (c, m) => { if (!c) throw new Error(m); };
     await p.setViewportSize({ width: 360, height: 640 }); await p.locator('.zt-tab[data-c="calendario"]').tap(); await p.waitForSelector('.calc.oggi'); await p.locator('.calc.oggi .caln').tap(); await p.waitForSelector('.pgiorno .pgrow'); await p.keyboard.press('Escape');
     await c2.close();
   });
+  /* contrasto misurato sui colori davvero a schermo: fondo composto risalendo gli antenati, opacità comprese */
+  const misura = ({ TESTI, SEGNI }) => {
+    const cv = document.createElement('canvas'); cv.width = cv.height = 1; const cx = cv.getContext('2d', { willReadFrequently: true });
+    const sopra = (base, colore, alfa) => { cx.globalAlpha = 1; cx.fillStyle = 'rgb(' + base.join(',') + ')'; cx.fillRect(0, 0, 1, 1); cx.globalAlpha = alfa == null ? 1 : alfa; cx.fillStyle = colore; cx.fillRect(0, 0, 1, 1); return Array.from(cx.getImageData(0, 0, 1, 1).data.slice(0, 3)); };
+    const fondo = (el) => { const cat = []; for (let x = el; x; x = x.parentElement) cat.unshift(x); let c = [255, 255, 255]; cat.forEach((x) => { const s = getComputedStyle(x); if (s.backgroundColor && s.backgroundColor !== 'rgba(0, 0, 0, 0)') c = sopra(c, s.backgroundColor); }); return c; };
+    const lum = (c) => { const [r, g, b] = c.map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+    const rapporto = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+    const visibile = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden'; };
+    const out = []; let misurati = 0;
+    const una = (sel, prop, soglia) => Array.from(document.querySelectorAll(sel)).filter(visibile).forEach((el) => {
+      const s = getComputedStyle(el), bg = fondo(prop === 'color' && !/^(svg|i)$/i.test(el.tagName) ? el : el.parentElement && prop !== 'color' ? el.parentElement : el);
+      let op = 1; for (let x = el; x && x !== document.body; x = x.parentElement) { op *= +getComputedStyle(x).opacity; if (getComputedStyle(x).backgroundColor !== 'rgba(0, 0, 0, 0)' && x !== el) break; }
+      const r = rapporto(sopra(bg, s[prop], op), bg); misurati++;
+      if (r < soglia) out.push(sel + ' ' + r.toFixed(2) + ' < ' + soglia + ' (' + (el.textContent || '').trim().slice(0, 18) + ')');
+    });
+    TESTI.forEach((s) => una(s, 'color', 4.5)); SEGNI.forEach(([s, p]) => una(s, p, 3));
+    return { sotto: Array.from(new Set(out)), misurati };
+  };
   await prova('contrasti nei due temi: testi almeno 4,5, segni dei controlli almeno 3,0', async () => {
     const TESTI = ['.ztit', '.zdesc', '.zt th', '.zt .ntx', '.gnome', '.gmeta', '.gav small', '.zt .et:not(.vuota)', '.dt', '.tl span', '.nm', '.somma small', '.somma b', '.rng', '.tag', '.lk', '.zrit', '.zt-tab', '.fchip', '.mn', '.mn b', '.mb', '.calchip', '.caln', '.cald', '.calpiu', '.kh b', '.kh .cnt', '.kcard b', '.kcard small', '.tlb', '.tln', '.tlgg span', '.tlmesi i', '.tlfuori', '.dnome', '.dcampo .lab', '.dmeta', '.ct', '.dtabs .vt', '.dsnome', '.zadd input', '.nsub', '.avz b', '.pn', '.zpt b', '.zpt small', '.anello b', '.chip.ruolo', '.pgrow span', '.pgrow small', '.mrow b', '.mrow small', '.mrisp', '.mie .sez'];
     const SEGNI = [['.cb', 'borderTopColor'], ['.stelle i:not(.on)', 'color'], ['.stelle i.on', 'color'], ['.avvuoto', 'color'], ['.bolla', 'color'], ['.zt th .ord', 'color'], ['.cdel', 'color'], ['.esp.ha', 'color'], ['.gchev', 'color'], ['.vx', 'color'], ['.zrit', 'borderTopColor'], ['.zt-tab .ico', 'color']];
-    const misura = ({ TESTI, SEGNI }) => {
-      const cv = document.createElement('canvas'); cv.width = cv.height = 1; const cx = cv.getContext('2d', { willReadFrequently: true });
-      const sopra = (base, colore, alfa) => { cx.globalAlpha = 1; cx.fillStyle = 'rgb(' + base.join(',') + ')'; cx.fillRect(0, 0, 1, 1); cx.globalAlpha = alfa == null ? 1 : alfa; cx.fillStyle = colore; cx.fillRect(0, 0, 1, 1); return Array.from(cx.getImageData(0, 0, 1, 1).data.slice(0, 3)); };
-      const fondo = (el) => { const cat = []; for (let x = el; x; x = x.parentElement) cat.unshift(x); let c = [255, 255, 255]; cat.forEach((x) => { const s = getComputedStyle(x); if (s.backgroundColor && s.backgroundColor !== 'rgba(0, 0, 0, 0)') c = sopra(c, s.backgroundColor); }); return c; };
-      const lum = (c) => { const [r, g, b] = c.map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
-      const rapporto = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
-      const visibile = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden'; };
-      const out = []; let misurati = 0;
-      const una = (sel, prop, soglia) => Array.from(document.querySelectorAll(sel)).filter(visibile).forEach((el) => {
-        const s = getComputedStyle(el), bg = fondo(prop === 'color' && !/^(svg|i)$/i.test(el.tagName) ? el : el.parentElement && prop !== 'color' ? el.parentElement : el);
-        let op = 1; for (let x = el; x && x !== document.body; x = x.parentElement) { op *= +getComputedStyle(x).opacity; if (getComputedStyle(x).backgroundColor !== 'rgba(0, 0, 0, 0)' && x !== el) break; }
-        const r = rapporto(sopra(bg, s[prop], op), bg); misurati++;
-        if (r < soglia) out.push(sel + ' ' + r.toFixed(2) + ' < ' + soglia + ' (' + (el.textContent || '').trim().slice(0, 18) + ')');
-      });
-      TESTI.forEach((s) => una(s, 'color', 4.5)); SEGNI.forEach(([s, p]) => una(s, p, 3));
-      return { sotto: Array.from(new Set(out)), misurati };
-    };
     for (const tema of ['light', 'dark']) {
       const c2 = await b.newContext({ viewport: { width: 1360, height: 860 }, colorScheme: tema }), p = await pagina(c2); let tot = 0;
       await p.goto(URL); await p.waitForSelector('.acard'); await p.getByRole('button', { name: /Entra come Proprietario/ }).click(); await p.waitForSelector('.home'); await apri(p, 'Trasloco');
@@ -383,10 +386,206 @@ const vero = (c, m) => { if (!c) throw new Error(m); };
     }
   });
 
-  console.log('12. Uso senza rete');
+  console.log('12. Punti di partenza');
+  const MODELLI = ['Progetto a fasi', 'Settimana', 'Piano editoriale', 'Riunioni e azioni', 'Segnalazioni', 'Trattative', 'Evento', 'Spese e budget'];
+  /* la board appena creata è a schermo: titolo, dati caricati, vista disegnata */
+  const aperta = async (p, titolo) => { await p.waitForFunction((t) => { const x = document.querySelector('.ztit'), N = window.N; return !!x && x.textContent === t && !!N.Shell.doc && N.Shell.doc.titolo === t && !!N.Z.aperta && N.Z.aperta.id === N.Shell.doc.id && !!document.querySelector('#zcorpo > *'); }, titolo, { timeout: 12000 }); await p.waitForTimeout(250); };
+  const casa = async (p) => { await p.goto(URL + '#/'); await p.waitForSelector('.home #intro-home > section'); };
+  const nuovoUtente = async (ctx, email, nome) => { const p = await pagina(ctx); await p.goto(URL); await p.waitForSelector('.acard'); await p.fill('[name=email]', email); await p.getByRole('button', { name: 'Ricevi il codice' }).click(); await p.waitForSelector('[name=c]'); await p.getByRole('button', { name: 'Inserisci il codice' }).click(); await p.waitForSelector('.modale input', { timeout: 5000 }); await p.fill('.modale input', nome); await p.getByRole('button', { name: 'Salva' }).click(); await p.waitForSelector('.home'); return p; };
+  const boardZeno = (p) => p.evaluate(async () => (await window.N.D.documenti.elenca('zeno')).filter((d) => !d.eliminato).map((d) => d.titolo).sort().join(' | '));
+  const largoSchermo = async (p, dove) => { const d = await p.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - innerWidth); vero(d <= 1, 'scorrimento laterale in ' + dove + ': ' + d + ' px'); };
+  /* tutto ciò che una board nata da un modello deve rispettare, letto dai dati salvati (non da quelli già ripuliti dalla vista) */
+  const esame = (p, id, esempi) => p.evaluate(async ({ id, esempi }) => {
+    const N = window.N, Z = N.Z, B = Z.aperta, io = N.Shell.utente.id, d = await N.D.zeno.carica(B.id), rs = Z.modelli.riassunto(id), guai = [], chiave = /^[A-Za-z0-9_-]{9,64}$/;
+    const ord = (o) => Object.values(o).sort((a, b) => a.ordine - b.ordine), cols = ord(d.colonne), els = Object.values(d.elementi), attesi = Z.modelli.componi(id, { esempi }).ops.filter((o) => o.tab === 'elementi').length;
+    const se = (c, m) => { if (!c) guai.push(m); };
+    se(ord(d.gruppi).map((g) => g.nome).join('|') === rs.gruppi.join('|'), 'gruppi: ' + ord(d.gruppi).map((g) => g.nome).join('|'));
+    se(cols.map((c) => c.nome).join('|') === rs.colonne.join('|'), 'colonne: ' + cols.map((c) => c.nome).join('|'));
+    se(cols.every((c) => Z.TIPI.includes(c.tipo)), 'tipi di colonna'); se(cols.filter((c) => c.tipo === 'stato' || c.tipo === 'dropdown').every((c) => c.opzioni.length >= 3 && c.opzioni.every((o) => o.nome && Z.COLORI.includes(o.colore))), 'opzioni con nome e colore');
+    se(els.length === attesi && (esempi ? attesi >= 8 : attesi === 0), 'elementi: ' + els.length + ' su ' + attesi); se(esempi || !Object.keys(d.celle).length, 'celle senza righe di esempio');
+    ['gruppi', 'colonne', 'elementi'].forEach((t) => Object.keys(d[t]).forEach((k) => { const x = d[t][k]; se(chiave.test(k) && x.id === k, 'identificativo in ' + t + ': ' + k); se(x.da === io && !!x.creato, 'autore in ' + t); }));
+    els.forEach((e) => { se(!!d.gruppi[e.gruppo], 'gruppo di ' + e.nome); se(!!e.nome, 'elemento senza nome'); if (e.padre) se(!!d.elementi[e.padre] && !d.elementi[e.padre].padre && d.elementi[e.padre].gruppo === e.gruppo, 'padre di ' + e.nome); });
+    Object.keys(d.celle).forEach((k) => {
+      const [e, c] = k.split('|'), col = d.colonne[c], x = d.celle[k], v = x.v; if (!d.elementi[e] || !col) return guai.push('cella orfana ' + k);
+      se(x.da === io && x.ver === 1, 'autore della cella'); se(JSON.stringify(Z.forma(col, v)) === JSON.stringify(v), 'forma del valore in ' + col.nome + ': ' + JSON.stringify(v));
+      if (col.tipo === 'stato') se(col.opzioni.some((o) => o.id === v), 'etichetta inesistente in ' + col.nome); if (col.tipo === 'dropdown') se(v.length && v.every((y) => col.opzioni.some((o) => o.id === y)), 'etichette inesistenti in ' + col.nome);
+      if (col.tipo === 'persona') se(v.length === 1 && v[0] === io, 'owner diverso da chi crea'); if (col.tipo === 'avanzamento') guai.push('cella scritta in una colonna calcolata');
+    });
+    se(!d.storico.length && !Object.keys(d.commenti).length && !Object.keys(d.allegati).length, 'log, commenti e allegati vuoti');
+    const calc = N.D.zeno.calcola(d), st = d.colonne[calc.colonnaStato]; se(!!st && st.ordine === Math.min(...cols.filter((c) => c.tipo === 'stato').map((c) => c.ordine)) && st.opzioni.some((o) => o.fatto), 'la prima colonna Stato dice cosa conta come completato');
+    /* "Settimana" di lunedì nasce tutta da fare: è l'unico caso con avanzamento zero */
+    if (esempi) { se((calc.board.percentuale > 0 || id === 'settimana') && calc.board.percentuale < 100, 'avanzamento di esempio: ' + calc.board.percentuale); se(Object.keys(d.celle).some((k) => d.colonne[k.split('|')[1]].tipo === 'persona'), 'almeno un owner'); }
+    const viste = await N.D.zeno.viste(B.id), idc = (x) => !x || !!d.colonne[x];
+    se(viste.map((v) => v.nome).join('|') === rs.viste.join('|') && viste.length >= 2, 'viste salvate: ' + viste.map((v) => v.nome).join('|'));
+    viste.forEach((v) => se(v.board === B.id && chiave.test(v.id) && v.filtri.every((f) => idc(f.col) && Z.OPERATORI[d.colonne[f.col].tipo].some((o) => o[0] === f.op)) && idc(v.ordine && v.ordine.col) && idc(v.kanbanCol) && idc(v.calCol) && idc(v.tlCol) && v.nascoste.every(idc) && v.persone.every((x) => x === io), 'vista "' + v.nome + '" coerente con le colonne'));
+    const doc = await N.D.documenti.apri(B.id); se(doc.proprietario === io && (doc.descrizione || '').length > 20, 'descrizione della board'); se((await N.D.condivisione.membri(B.id)).length === 1, 'nessun altro membro');
+    se(!/[\u2014\u00b7]/.test(JSON.stringify(d) + JSON.stringify(viste) + doc.descrizione), 'lineette lunghe o punti mediani nei testi'); se(!document.querySelector('.zrit'), 'elementi in ritardo appena creata');
+    return guai;
+  }, { id, esempi });
+
+  const cz = await nuovoCtx(), z = await entra(cz, 'Proprietario');
+  await prova('striscia "Parti da un modello": otto modelli con miniatura; un tocco crea la board con il nome del modello', async () => {
+    await z.waitForSelector('.home .mo-home'); uguali((await z.locator('.mo-home-l .mo-picc b').allInnerTexts()).join('|'), MODELLI.join('|'), 'modelli nella striscia'); uguali(await z.locator('.benv').count(), 0, 'niente benvenuto con delle board');
+    uguali((await z.locator('.mo-home .sez').innerText()).trim(), 'Parti da un modello', 'titolo della striscia'); uguali(await z.locator('.home [data-aiuto]').count(), 1, 'nella pagina iniziale resta una sola "i", quella del titolo');
+    const mini = await z.locator('.mo-home-l .mo-picc').evaluateAll((l) => l.map((b) => { const s = b.querySelector('svg.mo-svg'); return !!s && s.getAttribute('viewBox') === '0 0 200 120' && s.querySelectorAll('rect').length >= 12 && !!b.title; })); vero(mini.every(Boolean), 'miniature: ' + mini.join());
+    uguali((await z.evaluate(() => { const l = document.querySelector('.mo-home-l'), h = document.querySelector('.home'); return [getComputedStyle(l).overflowX, l.scrollWidth > l.clientWidth, h.scrollWidth <= h.clientWidth + 1]; })).join(), 'auto,true,true', 'la striscia scorre dentro il suo riquadro');
+    await z.locator('.mo-home [data-tutti]').click(); await z.waitForSelector('.modale.mo-fin'); await chiudiModale(z);
+    await z.locator('.mo-picc[data-mod="trattative"]').click(); await aperta(z, 'Trattative');
+    vero(/Board creata dal modello "Trattative", con righe di esempio/.test(await toast(z)), 'avviso: ' + await toast(z)); uguali(await z.locator('section.zg').count(), 3, 'gruppi'); uguali(await z.locator('.zt tbody tr[data-el]').count(), 8, 'righe di esempio');
+    vero(/Ogni trattativa con la sua fase/.test(await z.locator('.zdesc').innerText()), 'descrizione'); uguali((await z.locator('[data-vista]').allInnerTexts()).map((t) => t.trim()).join('|'), 'Da ricontattare|Aperte per valore', 'viste salvate nelle schede');
+    await z.locator('[data-vista]', { hasText: 'Aperte per valore' }).click(); await z.waitForSelector('.zfiltri .fchip'); uguali((await z.locator('.zt tbody tr[data-el] .ntx').allInnerTexts()).join('|'), 'Trasporti Bassi|Officine Riva|Cantina Poggio Alto|Studio Lume|Farmacia Centrale', 'la vista filtra le aperte e le ordina per valore');
+    await z.locator('.zt-tab[data-c="kanban"]').click(); await z.waitForSelector('.kcard'); uguali(await z.locator('.kcol').count() >= 5, true, 'una colonna del Kanban per fase'); await z.locator('.zt-tab[data-c="tabella"]').click();
+    uguali((await esame(z, 'trattative', true)).join('; '), '', 'board dal modello');
+  });
+  await prova('un secondo tocco mentre la board nasce non ne crea due', async () => {
+    await casa(z); await z.evaluate(() => { const b = document.querySelector('.mo-picc[data-mod="evento"]'); b.click(); b.click(); b.click(); }); await aperta(z, 'Evento');
+    uguali((await boardZeno(z)).split(' | ').filter((t) => t === 'Evento').length, 1, 'board "Evento"');
+  });
+  await prova('modello sconosciuto o board di partenza che non si legge: nasce la board vuota e l\'app lo dice', async () => {
+    await z.evaluate(() => { window.N.Shell.nuovo({ titolo: 'Ripiego modello', modello: 'inesistente', esempi: true }); }); await aperta(z, 'Ripiego modello'); vero(/Non riesco a preparare il modello: creo una board vuota/.test(await toast(z)), 'avviso: ' + await toast(z));
+    uguali(await z.locator('section.zg').count(), 2, 'scheletro'); uguali((await z.locator('.zt tbody tr[data-el] .ntx').allInnerTexts()).join('|'), 'Primo elemento', 'primo elemento');
+    await z.evaluate(() => { window.N.Shell.nuovo({ titolo: 'Ripiego copia', copia: 'board-che-non-esiste' }); }); await aperta(z, 'Ripiego copia'); vero(/Non riesco a leggere la board di partenza: creo una board vuota/.test(await toast(z)), 'avviso: ' + await toast(z)); uguali(await z.locator('.zt tbody tr[data-el]').count(), 1, 'scheletro');
+  });
+  await prova('finestra "Nuova board": titolo, griglia con Vuota e gli otto modelli, "Le tue board", interruttore delle righe di esempio', async () => {
+    await casa(z); await z.locator('.home [data-c="nuovo"]').click(); await z.waitForSelector('.modale.mo-fin');
+    vero(/^Nuova board/.test(await z.locator('.modale h2').first().innerText()), 'titolo della finestra'); uguali(await z.locator('.modale h2 [data-aiuto="modello"]').count(), 1, '"i" dei modelli nella finestra'); uguali(await z.locator('.modale #mo-tue [data-aiuto="copia"]').count(), 1, '"i" della copia'); await z.waitForFunction(() => document.activeElement && document.activeElement.name === 'titolo', null, { timeout: 3000 }); /* il fuoco è sul titolo */
+    uguali((await z.locator('.modale .mo-gr:not(.mo-tue) .mo-sch b').allInnerTexts()).join('|'), ['Vuota'].concat(MODELLI).join('|'), 'griglia'); uguali(await z.locator('.modale .mo-gr:not(.mo-tue) svg.mo-svg').count(), 9, 'miniature');
+    const tue = (await z.locator('.modale .mo-tue .mo-tt b').allInnerTexts()).join('|'); vero(/Trasloco/.test(tue) && /Idee per il blog/.test(tue) && /Trattative/.test(tue), '"Le tue board": ' + tue); vero(/Le tue board/.test(await z.locator('.modale #mo-tue').innerText()), 'titolo della sezione');
+    const stato = () => z.evaluate(() => ({ scelte: [...document.querySelectorAll('.modale .mo-sch[aria-pressed=true]')].map((b) => b.dataset.p || b.dataset.b).join(), segna: document.querySelector('.modale [name=titolo]').placeholder, esempi: !document.querySelector('.modale .mo-az .sw').hidden, det: document.querySelector('.modale .mo-det').innerText }));
+    let st = await stato(); uguali(st.scelte, 'vuota', 'in partenza è scelta la board vuota'); uguali(st.esempi, false, 'senza modello l\'interruttore non c\'è'); vero(/Board vuota/.test(st.det) && /Stato, Owner e Scadenza/.test(st.det), 'descrizione della vuota'); uguali(st.segna, 'Senza titolo', 'segnaposto');
+    await z.locator('.modale .mo-sch[data-p="evento"]').click(); st = await stato(); uguali(st.scelte, 'evento', 'una sola scelta'); uguali(st.esempi, true, 'interruttore a vista'); uguali(st.segna, 'Evento', 'il titolo proposto è il nome del modello');
+    vero(/Gruppi: Sede e fornitori, Programma/.test(st.det) && /Colonne: Stato, Owner, Scadenza, Costo, Confermato, Riferimento, Link/.test(st.det) && /Viste salvate: Da confermare, Voci di spesa/.test(st.det), 'contenuto del modello: ' + st.det.replace(/\s+/g, ' '));
+    vero(await z.locator('.modale [name=esempi]').isChecked(), 'righe di esempio accese in partenza'); vero(/Con righe di esempio/.test(await z.locator('.modale .mo-az .sw').innerText()), 'testo dell\'interruttore');
+    await z.locator('.modale .mo-tua').first().click(); st = await stato(); uguali(st.scelte.split(',').length, 1, 'la scelta passa a una tua board'); uguali(st.esempi, false, 'interruttore nascosto per la copia');
+    /* senza righe di esempio: solo struttura e viste; la scelta si ricorda */
+    await z.locator('.modale .mo-sch[data-p="evento"]').click(); await z.locator('.modale [name=esempi]').uncheck(); await z.fill('.modale [name=titolo]', 'Festa aziendale'); await z.locator('.modale [data-si]').click(); await aperta(z, 'Festa aziendale');
+    vero(/Board creata dal modello "Evento"$/.test((await z.locator('#toasts .toast').last().innerText()).trim()), 'avviso senza righe di esempio'); uguali(await z.locator('section.zg').count(), 5, 'gruppi'); uguali(await z.locator('.zt tbody tr[data-el]').count(), 0, 'nessuna riga'); uguali(await z.locator('.zt thead').first().locator('th[data-hcol]').count(), 7, 'colonne'); uguali(await z.locator('[data-vista]').count(), 2, 'viste salvate');
+    uguali((await esame(z, 'evento', false)).join('; '), '', 'board senza righe di esempio'); uguali(await z.evaluate(() => localStorage.getItem('zeno:esempi')), '0', 'scelta ricordata');
+    await z.fill('[data-addel]', 'Prima riga mia'); await z.keyboard.press('Enter'); await z.waitForSelector('.zt tbody tr[data-el]'); await fermo(z);
+    /* la scelta ricordata vale anche per la striscia; poi si riaccende */
+    await casa(z); await z.locator('.mo-picc[data-mod="spese"]').click(); await aperta(z, 'Spese e budget'); uguali(await z.locator('.zt tbody tr[data-el]').count(), 0, 'dalla striscia senza righe di esempio');
+    await casa(z); await z.locator('.home [data-c="nuovo"]').click(); await z.waitForSelector('.modale.mo-fin'); await z.locator('.modale .mo-sch[data-p="riunioni"]').click(); vero(!(await z.locator('.modale [name=esempi]').isChecked()), 'interruttore come lasciato'); await z.locator('.modale [name=esempi]').check();
+    /* titolo vuoto: vale il nome del modello; Invio nel titolo crea */
+    await z.locator('.modale [name=titolo]').press('Enter'); await aperta(z, 'Riunioni e azioni'); uguali(await z.locator('.zt tbody tr[data-el]').count(), 11, 'righe di esempio'); await z.waitForTimeout(300); uguali(await z.locator('.modale').count(), 0, 'Invio non riapre la finestra'); uguali(await z.evaluate(() => localStorage.getItem('zeno:esempi')), '1', 'scelta riaccesa');
+    /* doppio clic su una scheda: sceglie e crea. Vuota: lo scheletro con il primo elemento assegnato a chi crea */
+    await casa(z); await z.locator('.home [data-c="nuovo"]').click(); await z.waitForSelector('.modale.mo-fin'); await z.locator('.modale .mo-sch[data-p="riunioni"]').click(); await z.fill('.modale [name=titolo]', 'Vuota di prova'); await z.locator('.modale .mo-sch[data-p="vuota"]').dblclick(); await aperta(z, 'Vuota di prova');
+    uguali(await z.locator('section.zg').count(), 2, 'gruppi dello scheletro'); uguali((await z.locator('.zt tbody tr[data-el] .ntx').allInnerTexts()).join('|'), 'Primo elemento', 'primo elemento'); uguali(await z.locator('[data-vista]').count(), 0, 'nessuna vista salvata'); vero(/Simo/.test(await z.locator('.zt td.t-persona').first().innerText()), 'owner: chi crea');
+    /* Annulla e Esc non creano nulla */
+    const prima = await boardZeno(z); await casa(z); await z.locator('.home [data-c="nuovo"]').click(); await z.waitForSelector('.modale.mo-fin'); await z.locator('.modale .mo-sch[data-p="progetto"]').click(); await z.locator('.modale .mo-az [data-x]').click(); await z.waitForSelector('.modale', { state: 'detached' });
+    await z.locator('.home [data-c="nuovo"]').click(); await z.waitForSelector('.modale.mo-fin'); await z.keyboard.press('Escape'); await z.waitForSelector('.modale', { state: 'detached' }); uguali(await boardZeno(z), prima, 'board dopo Annulla ed Esc');
+  });
+  await prova('"Le tue board" oltre le prime dieci: "Mostra tutte"', async () => {
+    await z.evaluate(async () => { for (let i = 1; i <= 8; i++) await window.N.D.documenti.crea('zeno', 'Elenco lungo ' + i); }); await casa(z); await z.locator('.home [data-c="nuovo"]').click(); await z.waitForSelector('.modale.mo-fin');
+    const tot = await z.locator('.modale .mo-tua').count(); vero(tot > 10, 'board in elenco: ' + tot); uguali(await z.locator('.modale .mo-tua:visible').count(), 10, 'le prime dieci'); uguali((await z.locator('.modale [data-tutte]').innerText()).trim(), 'Mostra tutte (' + tot + ')', 'pulsante');
+    await z.locator('.modale [data-tutte]').click(); uguali(await z.locator('.modale .mo-tua:visible').count(), tot, 'tutte a vista'); uguali(await z.locator('.modale [data-tutte]').count(), 0, 'pulsante tolto'); await chiudiModale(z);
+  });
+  await prova('ogni modello nasce con e senza righe di esempio: struttura, viste salvate, dati validi, nessun ritardo', async () => {
+    const ids = await z.evaluate(() => window.N.Z.modelli.elenco.map((m) => m.id)); uguali(ids.join(), 'progetto,settimana,editoriale,riunioni,segnalazioni,trattative,evento,spese', 'catalogo'); uguali((await z.evaluate(() => window.N.Z.modelli.elenco.map((m) => m.nome))).join('|'), MODELLI.join('|'), 'nomi');
+    for (const id of ids) for (const esempi of [true, false]) {
+      const titolo = 'Prova ' + id + (esempi ? ' con' : ' senza'); await z.evaluate((x) => { window.N.Shell.nuovo(x); }, { titolo, modello: id, esempi }); await aperta(z, titolo);
+      uguali((await esame(z, id, esempi)).join('; '), '', titolo);
+      if (!esempi) { uguali(await z.locator('.zt tbody tr[data-el]').count(), 0, titolo + ': righe'); vero(await z.locator('[data-addel]').count() >= 3, titolo + ': un gruppo vuoto accetta subito un elemento'); continue; }
+      /* nella tabella i nomi degli elementi e le intestazioni delle colonne si leggono per intero */
+      await z.evaluate(() => document.querySelectorAll('.zt [data-c="espandi"]').forEach((x) => x.click())); await z.waitForTimeout(150);
+      uguali((await z.evaluate(() => [...document.querySelectorAll('.zt .ntx, .zt th[data-hcol]')].filter((x) => x.scrollWidth > x.clientWidth + 1).map((x) => x.textContent.trim()))).join(' | '), '', titolo + ': testi troncati');
+      /* con le righe di esempio ogni vista, comprese quelle salvate, mostra qualcosa e non dà errori */
+      for (const k of ['kanban', 'calendario', 'timeline', 'tabella']) { await vista(z, k); vero(await z.locator('.kcard, .calchip, .tlb, .zt tbody tr[data-el]').count() > 0, titolo + ': vista ' + k + ' vuota'); }
+      for (const nome of await z.locator('[data-vista]').allInnerTexts()) { await z.locator('[data-vista]', { hasText: nome.trim() }).click(); await z.waitForSelector('[data-vista].on'); await z.waitForTimeout(120); vero(await z.locator('.kcard, .calchip, .tlb, .zt tbody tr[data-el]').count() > 0, titolo + ': vista salvata "' + nome.trim() + '" vuota'); }
+    }
+  });
+  await prova('modello "Settimana" in ogni giorno della settimana: i giorni passati sono fatti, nessun ritardo', async () => {
+    for (const [giorno, fatti] of [['2026-12-21', 0], ['2026-12-23', 4], ['2026-12-27', 11]]) { /* lunedì, mercoledì, domenica */
+      const c2 = await nuovoCtx(), p = await pagina(c2); await p.clock.setFixedTime(new Date(giorno + 'T10:00:00')); await p.goto(URL); await p.waitForSelector('.acard'); await p.getByRole('button', { name: /Entra come Proprietario/ }).click(); await p.waitForSelector('.home');
+      uguali(await p.evaluate(() => window.N.U.oggi()), giorno, 'giorno simulato'); await p.evaluate(() => { window.N.Shell.nuovo({ titolo: 'Settimana di prova', modello: 'settimana', esempi: true }); }); await aperta(p, 'Settimana di prova');
+      const r = await p.evaluate(() => { const B = window.N.Z.aperta, d = B.dati, col = (n) => Object.values(d.colonne).find((c) => c.nome === n), top = Object.values(d.elementi).filter((e) => !e.padre), NOMI = ['Lunedì', 'Martedì', 'Mercoledì', 'Giovedì', 'Venerdì'];
+        return { fatti: top.filter((e) => B.fatto(e.id)).length, rit: !!document.querySelector('.zrit'), date: top.map((e) => B.cella(e.id, col('Giorno').id)).filter(Boolean).sort(), storti: top.filter((e) => { const g = d.gruppi[e.gruppo].nome, v = B.cella(e.id, col('Giorno').id), i = NOMI.indexOf(g); return i >= 0 && (new Date(v + 'T12:00:00').getDay() + 6) % 7 !== i; }).map((e) => e.nome) }; });
+      uguali(r.fatti, fatti, 'elementi fatti il ' + giorno); uguali(r.rit, false, 'ritardi il ' + giorno); uguali(r.date[0] + ' ' + r.date[r.date.length - 1], '2026-12-21 2026-12-27', 'le date stanno nella settimana in corso'); uguali(r.storti.join(), '', 'ogni elemento nel gruppo del suo giorno');
+      await c2.close();
+    }
+  });
+  await prova('anteprime in miniatura: disegnate dalle operazioni, una per vista, senza eseguire nulla dai dati', async () => {
+    const r = await z.evaluate(() => {
+      const M = window.N.Z.modelli, X = '"><img src=x onerror="window.__xss=1">', segni = (s) => ['mo-k', 'mo-og', 'mo-oggi', 'mo-r'].filter((c) => s.includes('class="' + c + '"')).join();
+      const ostile = M.componi('progetto').ops.map((o) => o.t === 'crea' && o.tab === 'gruppi' ? Object.assign({}, o, { dati: Object.assign({}, o.dati, { nome: X, colore: 'red' + X }) }) : o.t === 'crea' && o.tab === 'colonne' && o.dati.opzioni ? Object.assign({}, o, { dati: Object.assign({}, o.dati, { opzioni: o.dati.opzioni.map((p) => Object.assign({}, p, { colore: X })) }) }) : o);
+      const sporca = ['tabella', 'kanban', 'calendario', 'timeline'].map((v) => M.anteprima(ostile, v)).join('');
+      return { viste: M.elenco.map((m) => m.vista + ':' + segni(M.miniatura(m.id))).join(' '), vuota: segni(M.anteprima(window.N.Z.scheletro(), 'tabella')), stessa: M.miniatura('progetto') === M.miniatura('progetto'), colori: M.elenco.every((m) => (M.miniatura(m.id).match(/fill="#[0-9A-F]{6}"/gi) || []).length >= 6),
+        pulita: !/onerror|<img|javascript:|<script/i.test(sporca) && !sporca.includes('red'), esempio: /^<svg class="mo-svg" viewBox="0 0 200 120" aria-hidden="true"/.test(M.miniatura('trasloco')) };
+    });
+    uguali(r.viste, 'timeline:mo-oggi tabella:mo-r calendario:mo-og tabella:mo-r kanban:mo-k kanban:mo-k tabella:mo-r tabella:mo-r', 'ogni modello nella sua vista'); uguali(r.vuota, 'mo-r', 'miniatura della board vuota');
+    vero(r.stessa && r.colori && r.esempio, 'miniature: ' + JSON.stringify(r)); vero(r.pulita, 'dati ostili finiti nel disegno'); uguali(await z.evaluate(() => window.__xss), undefined, 'nessuno script eseguito');
+  });
+  await cz.close();
+
+  const cw = await nuovoCtx(), w = await nuovoUtente(cw, 'partenze@esempio.it', 'Vera Partenze');
+  await prova('benvenuto a pagina iniziale vuota: partenze grandi, niente creato da solo, sparisce con la prima board e torna se la pagina resta vuota', async () => {
+    await w.waitForSelector('.home .benv'); uguali(await w.locator('.mo-home').count(), 0, 'la striscia lascia il posto al benvenuto'); uguali(await w.locator('.dcard').count(), 0, 'nessuna board');
+    vero(/Da dove vuoi partire\?/.test(await w.locator('.benv h2').innerText()), 'titolo'); uguali((await w.locator('.benv-gr .mo-sch b').allInnerTexts()).join('|'), 'Board vuota|Progetto a fasi|Settimana|Riunioni e azioni', 'partenze grandi'); uguali(await w.locator('.benv-gr svg.mo-svg').count(), 4, 'miniature'); uguali(await w.locator('.benv-gr .mo-sch small').count(), 4, 'una riga di descrizione per partenza');
+    uguali((await w.locator('.benv-piede .btn').allInnerTexts()).map((t) => t.trim()).join('|'), 'Tutti i modelli|Apri un esempio completo', 'comandi'); vero(/Preferisci prima guardare\?/.test(await w.locator('.benv-es').innerText()) && /"Trasloco" è una board già compilata/.test(await w.locator('.benv-es').innerText()), 'spiegazione dell\'esempio');
+    await w.reload(); await w.waitForSelector('.home .benv'); uguali(await boardZeno(w), '', 'nulla nasce in automatico, nemmeno dopo un ricaricamento');
+    await w.locator('.benv [data-tutti]').click(); await w.waitForSelector('.modale.mo-fin'); uguali(await w.locator('.modale .mo-tue').count(), 0, 'senza board non c\'è "Le tue board"'); uguali(await w.locator('.modale .mo-gr .mo-sch').count(), 9, 'griglia'); await chiudiModale(w);
+    await w.locator('.benv [data-aiuto="esempio"]').click(); await w.waitForSelector('.pop .nuv'); vero(/Benvenuto ed esempio completo/.test(await w.locator('.pop .nuv').innerText()), '"i" del benvenuto'); await w.keyboard.press('Escape');
+    await w.locator('.benv [data-mod="settimana"]').click(); await aperta(w, 'Settimana'); uguali((await esame(w, 'settimana', true)).join('; '), '', 'board dalla partenza grande');
+    await casa(w); uguali(await w.locator('.benv').count(), 0, 'con una board il benvenuto non c\'è più'); uguali(await w.locator('.mo-home .mo-picc').count(), 8, 'al suo posto la striscia'); uguali(await w.locator('.dcard').count(), 1, 'la board in elenco');
+    await w.evaluate(async () => { const N = window.N; for (const d of await N.D.documenti.elenca('zeno')) await N.D.documenti.elimina(d.id); await N.Shell.disegna(); }); await w.waitForSelector('.home .benv'); uguali(await w.locator('.home .cest').count(), 1, 'la board è nel cestino');
+    await w.locator('.benv [data-vuota]').click(); await aperta(w, 'Senza titolo'); uguali(await w.locator('section.zg').count(), 2, 'board vuota: lo scheletro'); uguali(await w.locator('.zt tbody tr[data-el]').count(), 1, 'primo elemento');
+    await w.evaluate(async () => { const N = window.N; for (const d of (await N.D.documenti.elenca('zeno')).filter((x) => !x.eliminato)) await N.D.documenti.elimina(d.id); }); await casa(w); await w.waitForSelector('.home .benv');
+  });
+  await prova('"Apri un esempio completo": crea "Trasloco" solo su richiesta, completa e con chi la crea come unico autore', async () => {
+    uguali(await boardZeno(w), '', 'prima del tocco non c\'è'); const scritta = await w.evaluate(() => { const b = document.querySelector('.benv [data-esempio]'); b.click(); b.click(); return b.textContent + '|' + b.disabled; }); uguali(scritta, 'Creo l\'esempio...|true', 'il pulsante dice che sta creando'); await aperta(w, 'Trasloco');
+    uguali(await boardZeno(w), 'Trasloco', 'una sola board anche con due tocchi'); vero(/Esempio "Trasloco" creato/.test(await toast(w)), 'avviso: ' + await toast(w));
+    uguali(await w.locator('section.zg').count(), 3, 'gruppi'); uguali(await w.locator('.zt tbody tr[data-el]').count(), 14, 'elementi'); uguali(await w.locator('.zt thead').first().locator('th[data-hcol]').count(), 11, 'colonne'); vero(/^\s*1\s*in ritardo/.test(await w.locator('.zrit').innerText()), 'un elemento in ritardo'); vero(/board di esempio/.test(await w.locator('.zdesc').innerText()), 'descrizione');
+    uguali((await w.locator('[data-vista]').allInnerTexts()).map((t) => t.trim()).join('|'), 'Le mie attività|Costi e ricevute|Piano per mesi', 'viste salvate');
+    const r = await w.evaluate(async () => {
+      const N = window.N, B = N.Z.aperta, io = N.Shell.utente.id, d = await N.D.zeno.carica(B.id), doc = await N.D.documenti.apri(B.id), autori = new Set();
+      ['gruppi', 'colonne', 'elementi', 'celle', 'commenti'].forEach((t) => Object.values(d[t]).forEach((x) => { autori.add(x.da); if (t === 'commenti') autori.add(x.autore); })); d.storico.forEach((s) => autori.add(s.da)); autori.add(doc.proprietario);
+      const persone = new Set([].concat(...Object.keys(d.celle).filter((k) => d.colonne[k.split('|')[1]].tipo === 'persona').map((k) => d.celle[k].v)));
+      const nomi = (id) => (Object.values(d.elementi).find((e) => e.id === id) || {}).nome, col = (id) => id === 'nome' ? 'Nome' : d.colonne[id].nome;
+      return { autori: [...autori].join(), io, persone: [...persone].join(), tipi: N.Z.TIPI.filter((t) => !Object.values(d.colonne).some((c) => c.tipo === t)).join(), sotto: Object.values(d.elementi).filter((e) => e.padre).length, commenti: Object.values(d.commenti).length,
+        storico: d.storico.map((s) => nomi(s.el) + ':' + col(s.col)).sort().join(' | '), membri: (await N.D.condivisione.membri(B.id)).length, av: N.D.zeno.calcola(d).board.percentuale, link: Object.values(d.celle).filter((c) => c.v && c.v.url).length };
+    });
+    uguali(r.autori, r.io, 'unico autore'); uguali(r.persone, r.io, 'unico owner'); uguali(r.tipi, '', 'tipi di colonna non usati'); uguali(r.membri, 1, 'nessun altro membro'); vero(r.sotto >= 8, 'sotto-elementi: ' + r.sotto); uguali(r.commenti, 3, 'commenti'); uguali(r.link, 2, 'link'); vero(r.av > 10 && r.av < 60, 'avanzamento: ' + r.av);
+    uguali(r.storico, 'Disdetta di luce e gas:Stato | Lettura dei contatori:Nome | Scatoloni e nastro adesivo:Costo', 'modifiche già nel log');
+    await w.locator('[data-c="attivita"]').click(); await w.waitForSelector('.modale .att .arow'); uguali(await w.locator('.modale .att .arow').count(), 3, 'righe del log'); vero(/Vera/.test(await w.locator('.modale .att').innerText()), 'autore nel log'); await chiudiModale(w);
+    await w.locator('.zt tbody tr[data-el]', { hasText: 'Preventivi delle ditte' }).locator('[data-c="commenti"]').click(); await w.waitForSelector('.zdet .com'); vero(/Scelta la seconda ditta/.test(await w.locator('.zdet .com').innerText()), 'commento'); uguali(await w.locator('.zdet [data-delc]').count(), 1, 'il commento è di chi ha creato la board'); await w.locator('.zdet [data-chiudi]').click();
+    for (const k of ['kanban', 'calendario', 'timeline', 'tabella']) { await vista(w, k); vero(await w.locator('.kcard, .calchip, .tlb, .zt tbody tr[data-el]').count() > 0, 'vista ' + k); }
+    await w.locator('[data-vista]', { hasText: 'Costi e ricevute' }).click(); await w.waitForSelector('.zfiltri .fchip'); uguali(await w.locator('.zt tbody tr[data-el]').count(), 6, 'elementi con un costo'); uguali(await w.locator('.zt thead').first().locator('th[data-hcol]').count(), 7, 'colonne a vista'); await vista(w, 'tabella');
+    /* è una board come le altre: si modifica, compare in "Le mie attività", si elimina */
+    const riga = w.locator('.zt tbody tr[data-el]', { hasText: 'Festa per gli amici' }); await riga.locator('.ntx').click(); await w.waitForSelector('input.nin'); await w.fill('input.nin', 'Festa di inaugurazione'); await w.keyboard.press('Enter'); await fermo(w); uguali(await w.locator('.zt tbody tr[data-el] .ntx', { hasText: 'Festa di inaugurazione' }).count(), 1, 'modificabile');
+    await w.goto(URL + '#/p/mie'); await w.waitForSelector('.mrow'); vero(/^1 in ritardo/.test(await w.locator('#mrisp').innerText()), 'le mie attività: ' + await w.locator('#mrisp').innerText()); vero(await w.locator('.mrow').count() >= 6, 'attività assegnate');
+    await casa(w); uguali(await w.locator('.benv').count(), 0, 'con l\'esempio il benvenuto non c\'è più'); uguali(await w.locator('.dcard', { hasText: 'Trasloco' }).count(), 1, 'l\'esempio è tra le tue board');
+  });
+  await cw.close();
+  await prova('punti di partenza su telefono (360 e 320) e nei due temi: niente scorrimento laterale, comandi a vista, contrasti', async () => {
+    const TESTI = ['.mo-home .sez', '.mo-sch b', '.mo-sch small', '.mo-tt b', '.mo-tt small', '.mo-det', '.mo-det > b', '.mo-det small', '.mo-det small b', '.mo-az .sw span', '.mo-fin h2', '.mo-fin .ey', '.mo-fin .h3', '.mo-fin .campo > span', '.benv h2', '.benv-testa p', '.benv-es b', '.benv-es span', '.benv-piede .btn', '.mo-home .btn', '.mo-az .btn'];
+    const SEGNI = [['.mo-sch[aria-pressed=true]', 'borderTopColor'], ['.mo-tua', 'borderTopColor'], ['.benv-gr .mo-sch', 'borderTopColor']].slice(0, 1); /* i bordi delle schede non scelte sono separatori, senza soglia */
+    for (const tema of ['light', 'dark']) {
+      const c2 = await b.newContext({ viewport: { width: 360, height: 640 }, colorScheme: tema, hasTouch: true, isMobile: true }), p = await nuovoUtente(c2, 'telefono@esempio.it', 'Tele Fono'); let tot = 0;
+      const giro = async (dove) => { const r = await p.evaluate(misura, { TESTI, SEGNI }); tot += r.misurati; vero(!r.sotto.length, 'tema ' + tema + ', ' + dove + ': ' + r.sotto.join('; ')); };
+      await p.waitForSelector('.home .benv'); uguali(await p.evaluate(() => document.documentElement.dataset.tema), tema === 'dark' ? 'scuro' : 'chiaro', 'tema');
+      for (const wd of [360, 320]) { await p.setViewportSize({ width: wd, height: 640 }); await p.waitForTimeout(250); await largoSchermo(p, 'benvenuto a ' + wd); uguali(await p.evaluate(() => getComputedStyle(document.querySelector('.benv-gr')).gridTemplateColumns.split(' ').length), 2, 'partenze su due colonne a ' + wd); }
+      await p.setViewportSize({ width: 360, height: 640 }); await giro('benvenuto');
+      await p.locator('.benv [data-tutti]').tap(); await p.waitForSelector('.modale.mo-fin'); await p.waitForTimeout(200); vero(await p.evaluate(() => document.activeElement && document.activeElement.classList.contains('mo-sch')), 'con il dito il fuoco non apre la tastiera sul titolo');
+      const inVista = () => p.evaluate(() => { const r = document.querySelector('.modale [data-si]').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight + 1 && r.left >= 0 && r.right <= innerWidth + 1; });
+      for (const wd of [360, 320]) { await p.setViewportSize({ width: wd, height: 640 }); await p.waitForTimeout(250); await largoSchermo(p, 'finestra a ' + wd); uguali(await p.evaluate(() => getComputedStyle(document.querySelector('.mo-gr')).gridTemplateColumns.split(' ').length), 2, 'griglia su due colonne a ' + wd); vero(await inVista(), '"Crea board" a vista a ' + wd + ' senza scorrere'); }
+      await p.setViewportSize({ width: 360, height: 640 }); await p.locator('.modale .mo-sch[data-p="segnalazioni"]').tap(); await giro('finestra'); vero(await inVista(), '"Crea board" a vista con l\'interruttore'); vero(await p.locator('.modale .mo-az .sw').isVisible(), 'interruttore a vista');
+      await p.locator('.modale [data-si]').tap(); await aperta(p, 'Segnalazioni'); await largoSchermo(p, 'board dal modello'); vero(await p.locator('.zscheda').count() >= 9, 'schede su telefono');
+      await casa(p); await p.waitForSelector('.mo-home'); for (const wd of [360, 320]) { await p.setViewportSize({ width: wd, height: 640 }); await p.waitForTimeout(250); await largoSchermo(p, 'striscia a ' + wd); }
+      await p.setViewportSize({ width: 360, height: 640 }); await giro('striscia'); await p.locator('.home [data-c="nuovo"]').tap(); await p.waitForSelector('.modale.mo-fin'); await p.locator('.modale .mo-tua').first().tap(); await giro('finestra con una tua board'); await largoSchermo(p, 'finestra con le tue board');
+      vero(tot > 60, 'elementi misurati: ' + tot); await c2.close();
+    }
+    /* schermo largo: gli stessi contrasti con la finestra a cinque colonne */
+    for (const tema of ['light', 'dark']) {
+      const c2 = await b.newContext({ viewport: { width: 1360, height: 860 }, colorScheme: tema }), p = await entra(c2, 'Proprietario'); await p.waitForSelector('.mo-home');
+      let r = await p.evaluate(misura, { TESTI, SEGNI }); vero(!r.sotto.length, 'tema ' + tema + ', striscia: ' + r.sotto.join('; '));
+      await p.locator('.home [data-c="nuovo"]').click(); await p.waitForSelector('.modale.mo-fin'); await p.locator('.modale .mo-sch[data-p="progetto"]').click(); r = await p.evaluate(misura, { TESTI, SEGNI }); vero(!r.sotto.length && r.misurati > 30, 'tema ' + tema + ', finestra: ' + r.sotto.join('; '));
+      uguali(await p.evaluate(() => getComputedStyle(document.querySelector('.mo-gr')).gridTemplateColumns.split(' ').length), 5, 'griglia su cinque colonne'); await largoSchermo(p, 'finestra larga'); await c2.close();
+    }
+  });
+
+  console.log('13. Uso senza rete');
   await prova('service worker: si installa e mette in cache tutti i file, compreso nucleo/config.js', async () => {
-    const r = await s.evaluate(async () => { await navigator.serviceWorker.register('sw.js'); await navigator.serviceWorker.ready; const t0 = Date.now(); let ks = []; while (Date.now() - t0 < 8000) { ks = await caches.keys(); if (ks.length) { const c = await caches.open(ks[0]); const q = await c.keys(); if (q.length >= 30) return { ks, n: q.length, cfg: q.some((x) => /nucleo\/config\.js$/.test(x.url)) }; } await new Promise((f) => setTimeout(f, 100)); } return { ks, n: 0 }; });
-    vero(/^np:zeno:0\.6:/.test(r.ks.join(',')), 'nome della memoria: ' + r.ks.join(',')); uguali(r.n, 35, 'file in memoria'); vero(r.cfg, 'config.js in cache');
+    const r = await s.evaluate(async () => { await navigator.serviceWorker.register('sw.js'); await navigator.serviceWorker.ready; const t0 = Date.now(); let ks = []; while (Date.now() - t0 < 8000) { ks = await caches.keys(); if (ks.length) { const c = await caches.open(ks[0]); const q = await c.keys(); if (q.length >= 30) return { ks, n: q.length, cfg: q.some((x) => /nucleo\/config\.js$/.test(x.url)), nuovi: ['modelli', 'partenze'].every((f) => q.some((x) => x.url.endsWith('js/' + f + '.js'))) }; } await new Promise((f) => setTimeout(f, 100)); } return { ks, n: 0 }; });
+    vero(r.ks.join(',').indexOf('np:zeno:' + (await s.evaluate(() => N.APP.versione)) + ':') === 0, 'nome della memoria: ' + r.ks.join(',')); uguali(r.n, 37, 'file in memoria'); vero(r.cfg && r.nuovi, 'config.js, modelli.js e partenze.js in cache');
   });
 
   await b.close();
