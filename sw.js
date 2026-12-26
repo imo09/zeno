@@ -30,6 +30,7 @@ const ASSETS = [
   'nucleo/dati-nuvola.js',
   'nucleo/dati.js',
   'nucleo/kv.js',
+  'nucleo/privacy.css',
   'nucleo/servizio.js',
   'nucleo/shell.js',
   'nucleo/stile.css',

@@ -386,7 +386,7 @@ const vero = (c, m) => { if (!c) throw new Error(m); };
   console.log('12. Uso senza rete');
   await prova('service worker: si installa e mette in cache tutti i file, compreso nucleo/config.js', async () => {
     const r = await s.evaluate(async () => { await navigator.serviceWorker.register('sw.js'); await navigator.serviceWorker.ready; const t0 = Date.now(); let ks = []; while (Date.now() - t0 < 8000) { ks = await caches.keys(); if (ks.length) { const c = await caches.open(ks[0]); const q = await c.keys(); if (q.length >= 30) return { ks, n: q.length, cfg: q.some((x) => /nucleo\/config\.js$/.test(x.url)) }; } await new Promise((f) => setTimeout(f, 100)); } return { ks, n: 0 }; });
-    vero(/^np:zeno:0\.6:/.test(r.ks.join(',')), 'nome della memoria: ' + r.ks.join(',')); uguali(r.n, 34, 'file in memoria'); vero(r.cfg, 'config.js in cache');
+    vero(/^np:zeno:0\.6:/.test(r.ks.join(',')), 'nome della memoria: ' + r.ks.join(',')); uguali(r.n, 35, 'file in memoria'); vero(r.cfg, 'config.js in cache');
   });
 
   await b.close();

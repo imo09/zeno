@@ -272,7 +272,7 @@
       root.innerHTML = '<div class="accesso"><div class="acard"><div class="abrand">' + c.logo + '<span class="abt"><b class="wm">' + esc(c.nome) + '</b><small><b>nautargo</b></small></span></div><p class="muted">' + esc(c.motto) + '</p>' +
         '<div id="passo"></div>' +
         (profili.length ? '<div class="prova"><p class="ey">Prova senza email</p><p class="muted small">Ogni pulsante ti fa entrare con un ruolo diverso sui documenti di esempio</p><div class="plist">' + bott + '</div></div>' : vecchi ? '<div class="prova">' + vecchi + '</div>' : '') +
-        '<p class="muted small piede">' + esc(c.nome) + ' ' + esc(Shell.versione) + ' - ' + (prova ? 'modalità prova: i dati restano su questo dispositivo' : 'accesso sicuro con codice via email') + '</p></div></div>';
+        '<p class="muted small piede">' + esc(c.nome) + ' ' + esc(Shell.versione) + ' - ' + (prova ? 'modalità prova: i dati restano su questo dispositivo' : 'accesso sicuro con codice via email') + '<br><a href="privacy.html" target="_blank" rel="noopener">Informativa sulla privacy</a></p></div></div>';
       UI.posaStriscia(); if (N.Avvio) N.Avvio.barra();
       const passo = U.$('#passo'); let conto = null;
       const errore = (el, msg) => { let e = passo.querySelector('.aerr'); if (!e) { e = document.createElement('p'); e.className = 'aerr'; e.setAttribute('role', 'alert'); el.parentNode.insertBefore(e, el.nextSibling); } e.textContent = msg; if (el.focus) el.focus(); };
