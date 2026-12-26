@@ -2,7 +2,8 @@
 const { chromium } = require('playwright');
 const URL = process.env.ZENO_URL || 'http://localhost:8124/';
 const falliti = [], errori = []; let n = 0;
-const prova = async (nome, fn) => { n++; const prima = errori.length; try { await fn(); if (errori.length > prima) throw new Error('errori in console: ' + errori.slice(prima).join(' | ')); console.log('  ok   ' + nome); } catch (e) { falliti.push(nome); console.log('  FAIL ' + nome + '\n       ' + String(e.message).split('\n').slice(0, 3).join(' / ') + '\n       ' + ((String(e.stack).match(/zeno-fumo\.js:\d+:\d+/g) || []).join(' ') )); } };
+const SOLO = process.env.SOLO ? new RegExp(process.env.SOLO) : null; /* SOLO=ospite node prove/fumo.js: solo le prove con quel nome */
+const prova = async (nome, fn) => { if (SOLO && !SOLO.test(nome)) return; n++; const prima = errori.length; try { await fn(); if (errori.length > prima) throw new Error('errori in console: ' + errori.slice(prima).join(' | ')); console.log('  ok   ' + nome); } catch (e) { falliti.push(nome); console.log('  FAIL ' + nome + '\n       ' + String(e.message).split('\n').slice(0, 3).join(' / ') + '\n       ' + ((String(e.stack).match(/zeno-fumo\.js:\d+:\d+/g) || []).join(' ') )); } };
 const uguali = (a, b, m) => { if (a !== b) throw new Error(m + ': atteso ' + b + ', trovato ' + a); };
 const vero = (c, m) => { if (!c) throw new Error(m); };
 (async () => {
@@ -346,7 +347,7 @@ const vero = (c, m) => { if (!c) throw new Error(m); };
     const tl = await p.evaluate(() => { const o = document.querySelector('.tloggi').getBoundingClientRect(), n = document.querySelector('.tll').getBoundingClientRect(); return { x: o.left, da: n.right, a: innerWidth }; }); vero(tl.x > tl.da && tl.x < tl.a, 'la riga di oggi è a vista nella timeline: ' + JSON.stringify(tl));
     await p.locator('.zt-tab[data-c="tabella"]').tap(); await p.waitForSelector('.zscheda');
     const alto = await p.evaluate(() => document.querySelector('.zcorpo').getBoundingClientRect().top); vero(alto <= 250, 'il contenuto comincia entro 250 px: ' + alto);
-    vero(await p.locator('.zh-r .chip.ruolo').isVisible(), 'ruolo a vista per chi non è proprietario'); uguali(await p.locator('.ztool [data-c="nascondi"]').count(), 0, '"Nascondi" non compare dove non serve'); vero(await p.locator('section.zg [data-c="gmenu"]').count() >= 3, 'menu del gruppo anche su telefono');
+    vero(await p.locator('.zh-r .chip.ruolo').isVisible(), 'ruolo a vista per chi non è titolare'); uguali(await p.locator('.ztool [data-c="nascondi"]').count(), 0, '"Nascondi" non compare dove non serve'); vero(await p.locator('section.zg [data-c="gmenu"]').count() >= 3, 'menu del gruppo anche su telefono');
     await p.locator('[data-addel="g-prima"]').tap(); await p.keyboard.type('Scrivo qualcosa'); await p.setViewportSize({ width: 360, height: 360 }); await p.waitForTimeout(500);
     uguali(await p.evaluate(() => document.activeElement && document.activeElement.dataset.addel), 'g-prima', 'il campo resta attivo'); uguali(await p.inputValue('[data-addel="g-prima"]'), 'Scrivo qualcosa', 'il testo resta');
     await p.setViewportSize({ width: 360, height: 640 }); await p.locator('.zt-tab[data-c="calendario"]').tap(); await p.waitForSelector('.calc.oggi'); await p.locator('.calc.oggi .caln').tap(); await p.waitForSelector('.pgiorno .pgrow'); await p.keyboard.press('Escape');
@@ -594,7 +595,150 @@ const vero = (c, m) => { if (!c) throw new Error(m); };
     }
   });
 
-  console.log('13. Uso senza rete');
+  console.log('13. Ruoli e lettura con il link');
+  /* i comandi che la board offre in questo momento: per ogni voce, c'è o non c'è a schermo */
+  const COMANDI = { nuovo: '.ztool [data-c="nuovo"]', aggiungi: '[data-addel]', nomi: '.zt .ntx.ed', celle: '.zt td.zc.ed', trascina: '.zt tr[draggable="true"]', gruppo: '[data-c="gmenu"]', colonna: '[data-c="addcol"]', nuovoGruppo: '[data-c="addgruppo"]', titolo: '.ztit.ed',
+    selezione: '.zt [data-sel], .zt [data-selg]', commenti: '.zt .bolla', log: '[data-c="attivita"]', salvaVista: '[data-c="salvavista"]', menu: '.ztool [data-c="menu"]', aiuto: '.zb .ibtn' };
+  const DETTAGLIO = { menu: '.zdet [data-dmenu]', nome: '.zdet .dnome:not([readonly])', gruppo: '.zdet .dgr', campi: '.zdet .zc.ed', sotto: '.zdet [data-dsadd]', scrivi: '.zdet .cnew', aiuto: '.zdet .ibtn' };
+  const quali = (p, sel) => p.evaluate((S) => Object.keys(S).filter((k) => document.querySelector(S[k])).join(' '), sel);
+  const voci = async (p, bottone) => { await bottone.click(); await p.waitForSelector('.pop .menu'); const t = (await p.locator('.pop .menu button').allInnerTexts()).map((x) => x.trim()).join('|'); await p.keyboard.press('Escape'); await p.waitForSelector('.pop', { state: 'detached' }); return t; };
+  const MODIFICA = 'nuovo aggiungi nomi celle trascina gruppo colonna nuovoGruppo titolo', COLONNA = 'Ordina crescente|Ordina decrescente|Filtra per questa colonna|Nascondi in questa vista', ESPORTA = 'Esporta CSV (vista corrente)|Esporta CSV (tutta la board)|Scadenze nel calendario (.ics)';
+  /* che cosa ci si aspetta da ogni ruolo sulla board "Trasloco" */
+  const ATTESE = {
+    Admin: { chip: 'Admin, titolare', comandi: MODIFICA + ' selezione commenti log salvaVista menu aiuto', menu: 'Aggiungi gruppo|Aggiungi colonna|' + ESPORTA + '|Importa CSV|Cestino della board', colonna: COLONNA + '|Rinomina|Descrizione|Modifica etichette|Sposta a destra|Elimina colonna', massa: 'Stato|Owner|Sposta|Duplica|Elimina|CSV', kanban: 'trascina aggiungi', giorno: 1, schede: 'Commenti|Allegati|Storico', dettaglio: 'menu nome gruppo campi sotto scrivi aiuto', allega: 1, ripristina: true, mioCommento: 1 },
+    Editor: { chip: 'Editor', comandi: MODIFICA + ' selezione commenti log salvaVista menu aiuto', menu: 'Aggiungi gruppo|Aggiungi colonna|' + ESPORTA + '|Importa CSV|Cestino della board', colonna: COLONNA + '|Rinomina|Descrizione|Modifica etichette|Sposta a destra|Elimina colonna', massa: 'Stato|Owner|Sposta|Duplica|Elimina|CSV', kanban: 'trascina aggiungi', giorno: 1, schede: 'Commenti|Allegati|Storico', dettaglio: 'menu nome gruppo campi sotto scrivi aiuto', allega: 1, ripristina: true, mioCommento: 0 },
+    Lettore: { chip: 'Lettore', comandi: 'selezione commenti log salvaVista menu aiuto', menu: ESPORTA, colonna: COLONNA, massa: 'CSV', kanban: '', giorno: 0, schede: 'Commenti|Allegati|Storico', dettaglio: 'scrivi aiuto', allega: 0, ripristina: false, mioCommento: 0 },
+    ospite: { chip: '', comandi: '', menu: null, colonna: COLONNA, massa: null, kanban: '', giorno: 0, schede: '', dettaglio: '', allega: 0, ripristina: false, mioCommento: 0 }
+  };
+  const matrice = async (p, A) => {
+    await vista(p, 'tabella');
+    uguali((await p.locator('.zh-r .chip.ruolo').count()) ? (await p.locator('.zh-r .chip.ruolo').innerText()).trim() : '', A.chip, 'ruolo nell\'intestazione');
+    uguali(await quali(p, COMANDI), A.comandi, 'comandi in tabella');
+    uguali(await p.locator('#zcerca, .ztool [data-c="persone"], .ztool [data-c="filtri"], .ztool [data-c="ordina"], .ztool [data-c="nascondi"]').count(), 5, 'cerca, owner, filtra, ordina e nascondi sono di tutti');
+    if (A.menu === null) uguali(await p.locator('.ztool [data-c="menu"]').count(), 0, 'menu della board'); else uguali(await voci(p, p.locator('.ztool [data-c="menu"]')), A.menu, 'voci del menu della board');
+    uguali(await voci(p, p.locator('th[data-hcol="c-st"]').first()), A.colonna, 'voci del menu della colonna');
+    if (A.massa === null) uguali(await p.locator('.zmassa.on').count(), 0, 'barra della selezione'); else { await p.locator('[data-sel="e3"]').check(); await p.waitForSelector('.zmassa.on'); uguali((await p.locator('.zmassa .mb').allInnerTexts()).map((x) => x.trim()).join('|'), A.massa, 'azioni sulla selezione'); await p.locator('.zmassa [data-m="via"]').click(); await p.waitForSelector('.zmassa.on', { state: 'detached' }); }
+    await vista(p, 'kanban'); uguali(await quali(p, { trascina: '.kcard[draggable="true"]', aggiungi: '[data-c="kadd"]' }), A.kanban, 'comandi nel Kanban'); vero(await p.locator('.kcard').count() >= 8, 'schede del Kanban');
+    await vista(p, 'calendario'); await p.locator('.calc.oggi .caln').click(); await p.waitForSelector('.pgiorno'); uguali(await p.locator('.pgiorno [data-gadd]').count(), A.giorno, 'aggiunta dal giorno del Calendario'); await p.keyboard.press('Escape');
+    await vista(p, 'timeline'); vero(await p.locator('.tlb').count() >= 8, 'barre della Timeline');
+    await vista(p, 'tabella'); await p.locator('.zt tr[data-el="e1"] [data-c="apri"]').click({ force: true }); await p.waitForSelector('.zdet.aperto');
+    uguali((await p.locator('.zdet .dtabs .vt').allInnerTexts()).map((x) => x.replace(/\d+/g, '').trim()).join('|'), A.schede, 'schede del dettaglio'); uguali(await quali(p, DETTAGLIO), A.dettaglio, 'comandi nel dettaglio'); uguali(await p.locator('.zdet .cdel').count(), A.mioCommento, 'si elimina solo il proprio commento');
+    if (A.schede) { await p.locator('.zdet [data-tab="storico"]').click(); await p.waitForSelector('.zdet .sto'); uguali(await p.locator('.zdet [data-rip]').count() > 0, A.ripristina, '"Ripristina" nello storico'); await p.locator('.zdet [data-tab="allegati"]').click(); await p.waitForSelector('.zdet .vt.on[data-tab="allegati"]'); uguali(await p.locator('.zdet [data-adda]').count(), A.allega, '"Aggiungi allegato"'); await p.locator('.zdet [data-tab="commenti"]').click(); }
+    await p.locator('.zdet [data-chiudi]').click(); await p.waitForSelector('.zdet', { state: 'detached' });
+  };
+  /* una pagina che legge con il link, nello stesso browser di chi lo ha creato (i dati di prova sono per contesto) */
+  const ospite = async (c, admin, coda) => { const cod = coda || 'leggi/' + await admin.evaluate(async () => (await N.D.condivisione.linkLettura('z-trasloco', 0)).codice); const p = await pagina(c); await p.goto(URL + '#/' + cod); await p.waitForSelector('header.top.osp'); await p.waitForSelector('.zt tr[data-el]', { timeout: 10000 });
+    /* la schermata di avvio prende per sé il primo tocco: si aspetta che sia passata */
+    await p.waitForFunction(() => !document.documentElement.dataset.avvio && !document.querySelector('#avvio'), null, { timeout: 10000 }); await p.waitForTimeout(200); return p; };
+  for (const ruolo of ['Admin', 'Editor', 'Lettore']) await prova('matrice dei comandi, ' + ruolo + ': compare solo ciò che il ruolo può fare, in ogni vista e nel dettaglio', async () => {
+    const c2 = await nuovoCtx(), p = await entra(c2, ruolo); await apri(p, 'Trasloco'); await matrice(p, ATTESE[ruolo]);
+    uguali(await p.evaluate(() => { const P = N.Z.aperta.permessi; return [P.modifica, P.commenta, P.esporta, N.Z.aperta.scrive].join(); }), { Admin: 'true,true,true,true', Editor: 'true,true,true,true', Lettore: 'false,true,true,true' }[ruolo], 'permessi della board');
+    await c2.close();
+  });
+  await prova('matrice dei comandi, ospite: tutte le viste e il dettaglio in lettura, nessun comando che non può usare', async () => {
+    const c2 = await nuovoCtx(), a = await entra(c2, 'Admin');
+    /* una vista lasciata sul dispositivo da qualcun altro non vale per chi legge con il link */
+    await a.evaluate(() => localStorage.setItem('zeno:v:z-trasloco', JSON.stringify({ tipo: 'kanban', cerca: 'internet' })));
+    const p = await ospite(c2, a); uguali(await p.evaluate(() => [!!N.Shell.utente, N.Shell.doc.ruolo, document.querySelector('.zcorpo').className].join()), 'false,ospite,zcorpo v-tabella', 'ospite sulla vista predefinita'); uguali(await p.locator('.zt tbody tr[data-el]').count(), 10, 'tutti gli elementi');
+    await matrice(p, ATTESE.ospite);
+    uguali(await p.locator('#top .chip.ruolo').innerText().then((t) => t.trim()), 'Sola lettura', '"Sola lettura" nella barra'); uguali(await p.locator('a[href="#/p/mie"], [data-vista], [data-delvista]').count(), 0, 'niente "Le mie attività" né viste salvate');
+    uguali(await p.evaluate(() => { const B = N.Z.aperta, P = B.permessi; return [P.modifica, P.commenta, P.esporta, B.scrive, Object.keys(B.dati.commenti).length, B.dati.storico.length].join(); }), 'false,false,false,false,0,0', 'permessi; commenti e storico non arrivano');
+    vero(await a.evaluate(async () => { const b = await N.D.zeno.carica('z-trasloco'); return Object.keys(b.commenti).length >= 2 && b.storico.length > 10; }), 'commenti e storico ci sono, per chi è nel documento');
+    await c2.close();
+  });
+  await prova('ospite: filtri e ordinamenti locali senza lasciare nulla sul dispositivo; nomi e immagini, mai le email; niente modifica in linea, trascinamenti o scritture', async () => {
+    const c2 = await nuovoCtx(), a = await entra(c2, 'Admin'), p = await ospite(c2, a);
+    /* cerca, filtro per owner, filtro su una colonna, ordinamento, colonna nascosta */
+    await p.fill('#zcerca', 'contatori'); await p.waitForFunction(() => document.querySelectorAll('.zt tbody tr[data-el]').length === 1); await p.fill('#zcerca', ''); await p.waitForFunction(() => document.querySelectorAll('.zt tbody tr[data-el]').length === 10);
+    await p.locator('.ztool [data-c="persone"]').click(); await p.waitForSelector('.ppers'); uguali((await p.locator('.ppers .pavb small').allInnerTexts()).join(), 'Simo,Giulia,Marco', 'collaboratori per nome, il titolare per primo'); await p.locator('.ppers [data-p="p-giulia"]').click(); await p.keyboard.press('Escape');
+    await p.waitForSelector('.fchip'); uguali(await p.locator('.zt tbody tr[data-el]').count(), 3, 'elementi di Giulia'); await p.locator('[data-nopers]').click(); await p.waitForFunction(() => document.querySelectorAll('.zt tbody tr[data-el]').length === 10);
+    await p.locator('th[data-hcol="c-chi"]').first().click(); await p.locator('.pop button', { hasText: 'Filtra per questa colonna' }).click(); await p.waitForSelector('.fchip'); uguali((await p.locator('.fchip').textContent()).replace(/\s+/g, ' ').trim(), 'Owner include Simo', 'il filtro per persona parte da una persona, non da "me"');
+    await p.locator('.ztool [data-c="filtri"]').click(); await p.waitForSelector('.pfiltri'); uguali((await p.locator('.pfiltri [data-fv] option').allInnerTexts()).join(), 'Simo,Giulia Rinaldi,Marco Ferri', 'niente "Me" tra le persone'); await p.keyboard.press('Escape'); await p.locator('[data-delf="0"]').click();
+    await p.locator('th[data-hcol="c-pri"]').first().click(); await p.locator('.pop button', { hasText: 'Ordina crescente' }).click(); await p.waitForSelector('.zt th .ord'); uguali(await p.locator('.zt tbody tr[data-el]').first().getAttribute('data-el'), 'e3', 'ordinati per priorità');
+    await p.locator('th[data-hcol="c-link"]').first().click(); await p.locator('.pop button', { hasText: 'Nascondi in questa vista' }).click(); await p.waitForFunction(() => !document.querySelector('th[data-hcol="c-link"]'));
+    await p.locator('.zrit').click(); await p.waitForSelector('.fchip'); uguali(await p.locator('.zt tbody tr[data-el]:not(.sub)').count(), 1, 'solo gli elementi in ritardo'); await p.locator('.zrit').click();
+    uguali(await p.evaluate(() => [localStorage.getItem('zeno:v:z-trasloco'), Object.keys(sessionStorage).filter((k) => /^zcoda:|^zeno:/.test(k)).length].join()), ',0', 'nulla sul dispositivo');
+    /* persone: nomi e immagini nell'intestazione e nelle celle, nessuna email in pagina né nei dati tenuti dall'app */
+    uguali(await p.locator('.zmem .av').count(), 3, 'immagini dei collaboratori'); uguali(await p.locator('.zmem').getAttribute('title'), 'Simo, Giulia Rinaldi, Marco Ferri', 'nomi dei collaboratori');
+    uguali(await p.evaluate(() => [/@esempio\.it/.test(document.documentElement.innerHTML), Object.values(N.Shell.persone).some((x) => x.email), N.Z.ctx.membri().some((m) => m.email), Object.keys(N.Shell.persone).length].join()), 'false,false,false,3', 'mai le email');
+    /* nessuna modifica: il nome apre il dettaglio, la cella non si apre, i tasti non fanno nulla, la scheda del Kanban non si sposta */
+    await p.locator('.zt tr[data-el="e2"] .ntx').click(); await p.waitForSelector('.zdet.aperto'); uguali(await p.locator('input.nin, input.cin').count(), 0, 'niente campo sul nome'); vero(await p.locator('.zdet .dnome').evaluate((x) => x.readOnly), 'nome in sola lettura nel dettaglio');
+    await p.locator('.zdet .zc[data-col="c-st"]').click(); await p.locator('.zdet .zc[data-col="c-pri"] [data-stella="5"]').click(); await p.waitForTimeout(150); uguali(await p.locator('.pop').count(), 0, 'nessun editor dal dettaglio'); await p.locator('.zdet [data-chiudi]').click();
+    await cella(p, 'e2', 'c-st').click(); await cella(p, 'e2', 'c-ric').click(); await cella(p, 'e2', 'c-costo').click(); await p.waitForTimeout(150); uguali(await p.locator('.pop, input.cin').count(), 0, 'nessun editor dalle celle');
+    await p.locator('.ztit').click(); await p.locator('.gnome').first().click(); await p.keyboard.press('Enter'); await p.keyboard.press('Delete'); await p.keyboard.press('Control+z'); await p.waitForTimeout(150); uguali(await p.locator('.modale').count(), 0, 'titolo e gruppi non si rinominano');
+    await vista(p, 'kanban'); await p.dragAndDrop('.kcard[data-el="e7"]', '.kcol[data-corsia="ok"] .klist').catch(() => { /* la scheda non è trascinabile */ }); await p.waitForTimeout(200);
+    /* anche chiamando l'app da dentro la pagina non parte nulla, e lo strato dati rifiuta */
+    const r = await p.evaluate(async () => { const B = N.Z.aperta; B.invia({ t: 'cella', el: 'e7', col: 'c-st', v: 'ok' }); B.invia({ t: 'crea', tab: 'commenti', dati: { id: 'k-ospite', elemento: 'e7', autore: 'p-simo', testo: 'da fuori' } }); N.Z.csv.esporta(B, N.Z.ctx, N.Shell.doc, null);
+      const rifiuti = []; for (const f of [() => N.D.zeno.applica('z-trasloco', [{ t: 'cella', el: 'e7', col: 'c-st', v: 'ok' }]), () => N.D.zeno.viste('z-trasloco'), () => N.D.condivisione.membri('z-trasloco'), () => N.D.zeno.mie()]) rifiuti.push(await f().then(() => 'ok', (e) => e.codice));
+      return [B.coda.length, B.cella('e7', 'c-st'), N.Z.ics.dellaBoard(B, N.Z.ctx, N.Shell.doc, null).length, rifiuti.join(' ')].join(); });
+    uguali(r, '0,da,0,accesso accesso accesso accesso', 'nessuna scrittura e nessuna esportazione'); uguali(await a.evaluate(async () => { const b = await N.D.zeno.carica('z-trasloco'); return b.celle['e7|c-st'].v + ',' + !!b.commenti['k-ospite']; }), 'da,false', 'la board non è cambiata'); uguali(await toast(p), '', 'nessun avviso');
+    /* "Le mie attività" non è una pagina dell'ospite: porta alla schermata di accesso */
+    await p.goto(URL + '#/p/mie'); await p.waitForSelector('.acard [name=email]'); uguali(await p.locator('.mrow, .zb').count(), 0, 'fuori dalla board');
+    await c2.close();
+  });
+  await prova('ospite: allegati leggibili dal dettaglio; le modifiche degli altri arrivano mentre guarda, commenti compresi ma senza mostrarli; lettura spenta: la board si chiude con un messaggio chiaro', async () => {
+    const c2 = await nuovoCtx(), a = await entra(c2, 'Admin');
+    await a.evaluate(async () => { const f = await N.D.file.carica('z-trasloco', 'data:text/plain;base64,' + btoa('preventivo di prova'), 'preventivo.txt', 'text/plain'); await N.D.zeno.applica('z-trasloco', [{ t: 'crea', tab: 'allegati', dati: { id: f.id, elemento: 'e1', nome: 'preventivo.txt', tipo: f.tipo, dimensione: f.dimensione, file: f.id } }]); });
+    const p = await ospite(c2, a); await p.locator('.zt tr[data-el="e1"] [data-c="apri"]').click({ force: true }); await p.waitForSelector('.zdet.aperto');
+    uguali((await p.locator('.zdet .dtabs .vt').allInnerTexts()).map((x) => x.replace(/\s+/g, ' ').trim()).join('|'), 'Allegati 1', 'solo gli allegati'); uguali(await p.locator('.zdet [data-dela], .zdet [data-adda], .zdet .com, .zdet .sto').count(), 0, 'né comandi né commenti né storico');
+    const f = await scarica(p, () => p.locator('.zdet [data-scar]').click(), 'ospite-allegato.txt'); uguali(f.nome + ': ' + f.dati.toString('utf8'), 'preventivo.txt: preventivo di prova', 'allegato letto');
+    /* tempo reale: nome di un elemento, cella, titolo della board, un commento (che all'ospite non arriva) */
+    await a.evaluate(() => N.D.zeno.applica('z-trasloco', [{ t: 'agg', tab: 'elementi', id: 'e1', dati: { nome: 'Preventivi, scelta fatta' } }, { t: 'cella', el: 'e7', col: 'c-st', v: 'in', base: 1 }, { t: 'crea', tab: 'commenti', dati: { id: 'k-nuovo', elemento: 'e1', autore: 'p-simo', testo: 'Solo per chi è nel documento' } }]));
+    await p.waitForFunction(() => document.querySelector('.zt tr[data-el="e1"] .ntx').textContent === 'Preventivi, scelta fatta' && /In corso/.test(document.querySelector('td.zc[data-el="e7"][data-col="c-st"]').textContent) && document.querySelector('.zdet .dnome').value === 'Preventivi, scelta fatta', null, { timeout: 8000 });
+    uguali(await p.evaluate(() => [Object.keys(N.Z.aperta.dati.commenti).length, document.querySelectorAll('.bolla, .zdet .com').length, /Solo per chi/.test(document.documentElement.innerHTML)].join()), '0,0,false', 'il commento non arriva');
+    await a.evaluate(() => N.D.documenti.rinomina('z-trasloco', 'Trasloco di gennaio')); await p.waitForFunction(() => document.querySelector('.ztit').textContent === 'Trasloco di gennaio', null, { timeout: 8000 });
+    /* l'Admin spegne la lettura mentre l'ospite ha il dettaglio e un menu aperti */
+    await p.locator('.ztool [data-c="ordina"]').click(); await p.waitForSelector('.pop'); await a.evaluate(() => N.D.condivisione.lettura('z-trasloco', false));
+    await p.waitForSelector('.acard .apasso', { timeout: 8000 }); const t = await p.locator('.acard').innerText(); vero(/Questo link non vale più/.test(t) && /la lettura con il link è stata spenta/.test(t), 'messaggio chiaro: ' + t.replace(/\s+/g, ' ').slice(0, 120));
+    uguali(await p.locator('.zb, .zdet, .pop, .modale').count(), 0, 'board, dettaglio e menu chiusi'); uguali(await p.evaluate(() => [!!N.Shell.ospite, !!N.Shell.vista, N.D.ospite.codice].join()), 'false,false,', 'fuori dalla modalità ospite'); uguali(await toast(p), '', 'nessun errore a schermo');
+    await c2.close();
+  });
+  await prova('invito via email aperto come ospite, poi "Accedi per modificare": la stessa board diventa modificabile e la modifica resta', async () => {
+    const c2 = await nuovoCtx(), a = await entra(c2, 'Admin'), token = await a.evaluate(async () => (await N.D.condivisione.invita('z-trasloco', 'nora.invitata@esempio.it', 'editor')).invitoProva.token);
+    const p = await ospite(c2, a, 'invito/' + token); uguali(await quali(p, COMANDI), '', 'dal link dell\'invito si legge soltanto'); vero(await p.getByRole('button', { name: 'Accedi per modificare' }).isVisible(), '"Accedi per modificare"');
+    await p.getByRole('button', { name: 'Accedi per modificare' }).click(); await p.waitForSelector('.modale [data-ok]'); await p.locator('.modale [data-ok]').click(); await p.getByRole('button', { name: 'Inserisci il codice' }).click();
+    await p.waitForSelector('.modale input'); await p.fill('.modale input', 'Nora Invitata'); await p.getByRole('button', { name: 'Salva' }).click(); await p.waitForSelector('.acard .apasso'); await p.getByRole('button', { name: 'Più tardi' }).click();
+    await p.waitForSelector('.zt .ntx.ed', { timeout: 10000 }); uguali(await p.evaluate(() => [location.hash, N.Shell.doc.ruolo, !!N.Shell.ospite, N.Z.aperta.puoModificare].join()), '#/d/z-trasloco,editor,false,true', 'dentro come Editor'); uguali((await p.locator('.zh-r .chip.ruolo').innerText()).trim(), 'Editor', 'ruolo');
+    uguali(await quali(p, COMANDI), ATTESE.Editor.comandi, 'comandi dell\'Editor');
+    await p.locator('.zt tr[data-el="e7"] .ntx').click(); await p.waitForSelector('input.nin'); await p.fill('input.nin', 'Lettura contatori, fatta da Nora'); await p.keyboard.press('Enter'); await fermo(p);
+    const nora = await p.evaluate(() => N.Shell.utente.id); uguali(await a.evaluate(async (chi) => { const b = await N.D.zeno.carica('z-trasloco'), s = b.storico[b.storico.length - 1]; return [b.elementi.e7.nome, s.col, s.da === chi].join(); }, nora), 'Lettura contatori, fatta da Nora,nome,true', 'modifica salvata a suo nome');
+    await c2.close();
+  });
+  await prova('Admin non titolare: fa nella board ciò che fa il titolare, e sostituisce il contenuto della board (prima riservato al proprietario); l\'Editor no', async () => {
+    const c2 = await nuovoCtx(), a = await entra(c2, 'Admin'); await a.evaluate(() => N.D.condivisione.cambiaRuolo('z-trasloco', 'p-giulia', 'admin'));
+    const p = await pagina(c2); await p.goto(URL); await p.waitForSelector('.acard'); await p.getByRole('button', { name: /Entra come Editor/ }).click(); await p.waitForSelector('.home');
+    vero(await p.locator('[data-l="mie"] .dcard', { hasText: 'Trasloco' }).count() === 1, 'la board è tra le "Tue"'); await apri(p, 'Trasloco'); await matrice(p, Object.assign({}, ATTESE.Admin, { chip: 'Admin', mioCommento: 0 }));
+    const r = await p.evaluate(async () => { const P = N.Shell.permessi(), b = await N.D.zeno.carica('z-trasloco'); b.elementi.e10.nome = 'Festa, scritta da un Admin'; await N.D.zeno.importa('z-trasloco', b); return [P.admin, P.titolare, (await N.D.zeno.carica('z-trasloco')).elementi.e10.nome].join(); });
+    uguali(r, 'true,false,Festa, scritta da un Admin', 'importa da Admin non titolare');
+    await a.evaluate(() => N.D.condivisione.cambiaRuolo('z-trasloco', 'p-giulia', 'editor')); await p.waitForFunction(() => /^Editor/.test((document.querySelector('.zh-r .chip.ruolo') || {}).textContent || ''), null, { timeout: 8000 });
+    uguali(await p.evaluate(async () => N.D.zeno.importa('z-trasloco', await N.D.zeno.carica('z-trasloco')).then(() => 'ok', (e) => e.codice)), 'permesso', 'da Editor no'); uguali(await quali(p, COMANDI), ATTESE.Editor.comandi, 'i comandi della board restano quelli di chi modifica');
+    await c2.close();
+  });
+  await prova('ospite nei due temi e sul telefono: contrasti a schermo, niente scorrimento laterale a 360 e 320 px', async () => {
+    const TESTI = ['#top .chip.ruolo', '#top .btn', '.ztit', '.zdesc', '.zt th', '.zt .ntx', '.gnome', '.gmeta', '.gav small', '.zt .et:not(.vuota)', '.dt', '.tl span', '.nm', '.somma small', '.somma b', '.rng', '.tag', '.lk', '.zrit', '.zt-tab', '.fchip', '.calchip', '.caln', '.cald', '.kh b', '.kh .cnt', '.kcard b', '.kcard small', '.tlb', '.tln', '.tlgg span', '.tlmesi i', '.dnome', '.dcampo .lab', '.dmeta', '.dtabs .vt', '.dsnome', '.nsub', '.avz b', '.pn', '.zpt b', '.zpt small', '.anello b', '.pgrow span', '.pgrow small', '.zscheda b', '.zscheda small', '.acard .apasso', '.acard .muted', '.acard .btn'];
+    const SEGNI = [['.stelle i:not(.on)', 'color'], ['.stelle i.on', 'color'], ['.avvuoto', 'color'], ['.zt th .ord', 'color'], ['.esp.ha', 'color'], ['.gchev', 'color'], ['.zrit', 'borderTopColor'], ['.zt-tab .ico', 'color'], ['#top .chip.ruolo .ico', 'color']];
+    for (const tema of ['light', 'dark']) {
+      const c2 = await b.newContext({ viewport: { width: 1360, height: 860 }, colorScheme: tema }), a = await entra(c2, 'Admin');
+      await a.evaluate(async () => { const f = await N.D.file.carica('z-trasloco', 'data:text/plain;base64,' + btoa('x'), 'nota.txt', 'text/plain'); await N.D.zeno.applica('z-trasloco', [{ t: 'crea', tab: 'allegati', dati: { id: f.id, elemento: 'e4', nome: 'nota.txt', tipo: f.tipo, dimensione: f.dimensione, file: f.id } }]); });
+      const p = await ospite(c2, a); let tot = 0; uguali(await p.evaluate(() => document.documentElement.dataset.tema), tema === 'dark' ? 'scuro' : 'chiaro', 'tema');
+      /* sul telefono gli elementi del Calendario sono tacche colorate senza testo */
+      const giro = async (dove, tacche) => { const r = await p.evaluate(misura, { TESTI: tacche ? TESTI.filter((x) => x !== '.calchip') : TESTI, SEGNI }); tot += r.misurati; vero(!r.sotto.length, 'tema ' + tema + ', ' + dove + ': ' + r.sotto.join('; ')); };
+      const largo = async (dove) => { const d = await p.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - innerWidth); vero(d <= 1, 'scorrimento laterale in ' + dove + ': ' + d + ' px'); };
+      await p.locator('th[data-hcol="c-sc"]').first().click(); await p.locator('.pop button', { hasText: 'Ordina crescente' }).click(); await p.locator('.zrit').click(); await p.waitForSelector('.fchip'); await giro('tabella filtrata'); await p.locator('.zrit').click();
+      await p.locator('.zt tr[data-el="e4"] [data-c="apri"]').click({ force: true }); await p.waitForSelector('.zdet.aperto'); await p.waitForTimeout(250); await giro('tabella e dettaglio'); await p.locator('.zdet [data-chiudi]').click();
+      for (const k of ['kanban', 'calendario', 'timeline']) { await vista(p, k); if (k === 'calendario') { await p.locator('.calc.oggi .caln').click(); await p.waitForSelector('.pgiorno'); } await giro(k); await p.keyboard.press('Escape'); }
+      for (const w of [360, 320]) {
+        await p.setViewportSize({ width: w, height: 640 }); await p.waitForTimeout(350); await largo('barra a ' + w); vero(await p.locator('#top .chip.ruolo').isVisible(), '"Sola lettura" a vista a ' + w + ' px');
+        for (const k of ['tabella', 'kanban', 'calendario', 'timeline']) { await vista(p, k); await largo(k + ' a ' + w); if (w === 360) await giro(k + ' a 360', k === 'calendario'); }
+        await vista(p, 'tabella'); uguali(await p.locator('.zaddm, .zschede input, section.zg [data-c="gmenu"]').count(), 0, 'nessuna aggiunta nelle schede a ' + w + ' px'); await p.locator('.zscheda[data-el="e4"]').click(); await p.waitForSelector('.zdet.aperto'); await p.waitForTimeout(250); await largo('dettaglio a ' + w); if (w === 360) await giro('dettaglio a 360'); await p.locator('.zdet [data-chiudi]').click();
+      }
+      /* la schermata di chiusura, nello stesso tema e a 320 px */
+      await a.evaluate(() => N.D.condivisione.lettura('z-trasloco', false)); await p.waitForSelector('.acard .apasso', { timeout: 8000 }); await giro('link caduto'); await largo('link caduto'); vero(tot > 300, 'elementi misurati: ' + tot);
+      await c2.close();
+    }
+  });
+
+  console.log('14. Uso senza rete');
   await prova('service worker: si installa e mette in cache tutti i file, compreso nucleo/config.js', async () => {
     const r = await s.evaluate(async () => { await navigator.serviceWorker.register('sw.js'); await navigator.serviceWorker.ready; const t0 = Date.now(); let ks = []; while (Date.now() - t0 < 8000) { ks = await caches.keys(); if (ks.length) { const c = await caches.open(ks[0]); const q = await c.keys(); if (q.length >= 30) return { ks, n: q.length, cfg: q.some((x) => /nucleo\/config\.js$/.test(x.url)), nuovi: ['modelli', 'partenze'].every((f) => q.some((x) => x.url.endsWith('js/' + f + '.js'))) }; } await new Promise((f) => setTimeout(f, 100)); } return { ks, n: 0 }; });
     vero(r.ks.join(',').indexOf('np:zeno:' + (await s.evaluate(() => N.APP.versione)) + ':') === 0, 'nome della memoria: ' + r.ks.join(',')); uguali(r.n, 37, 'file in memoria'); vero(r.cfg && r.nuovi, 'config.js, modelli.js e partenze.js in cache');
