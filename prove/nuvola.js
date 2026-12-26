@@ -191,6 +191,8 @@ const seme = Date.now().toString(36);
     uguali(await o.locator('.zmem').getAttribute('title'), 'Tina, Ezio', 'nomi dei collaboratori nell\'intestazione, il titolare per primo'); uguali(await o.locator('.zmem .av').count(), 2, 'immagini dei collaboratori');
     await o.locator('.ztool [data-c="persone"]').click(); await o.waitForSelector('.ppers'); uguali((await o.locator('.ppers .pavb small').allInnerTexts()).join(), 'Tina,Ezio', 'filtro per owner'); await o.keyboard.press('Escape');
     vero((await o.locator('.zt td.t-persona .pn').allInnerTexts()).includes('Tina'), 'nome dell\'owner nelle celle'); uguali(await o.evaluate(() => [/@esempio\.it/.test(document.documentElement.innerHTML), Object.values(N.Shell.persone).some((x) => x.email)].join()), 'false,false', 'mai le email');
+    /* sul dispositivo di chi legge con un link non resta nulla: né copie della board o dei profili, né file, né sessione */
+    uguali((await o.evaluate(() => N.KV.chiavi(''))).join(), '', 'chiavi rimaste nell\'archivio del dispositivo'); uguali((await o.evaluate(() => Object.keys(localStorage).filter((k) => !/^np:(api|app:)/.test(k)).concat(Object.keys(sessionStorage).filter((k) => k !== 'np:visto')))).join(), '', 'chiavi rimaste nel browser');
   });
   await prova('mentre l\'ospite guarda un Editor modifica e commenta: le modifiche arrivano, i commenti e lo storico non sono mai ricevuti, nessuna chiamata rifiutata', async () => {
     await rinomina(e, primo, 'Cambiato da Ezio mentre un ospite guarda');

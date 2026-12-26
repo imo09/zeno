@@ -38,6 +38,7 @@ const ASSETS = [
   'nucleo/stile.css',
   'nucleo/ui.js',
   'nucleo/util.js',
+  'privacy.html',
   'versione.js'
 ];
 N.servizio(ASSETS);
