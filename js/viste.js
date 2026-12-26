@@ -43,8 +43,10 @@
     const primaPersona = () => (osp ? (ctx.membri()[0] || {}).utente || '' : 'io');
     Z.ctx = ctx; Z.aperta = B; /* la board aperta, a disposizione delle prove */
 
-    root.innerHTML = '<div class="zb"><header class="zhead" id="zhead"></header><nav class="ztabs" id="ztabs"></nav><div class="ztool" id="ztool"></div><div class="zfiltri" id="zfiltri"></div><div class="zcorpo" id="zcorpo"></div><div class="zmassa" id="zmassa"></div></div>';
+    root.innerHTML = '<div class="zb"><header class="zhead" id="zhead"></header><nav class="ztabs" id="ztabs"></nav><div class="zlega" id="zlega" hidden></div><div class="ztool" id="ztool"></div><div class="zfiltri" id="zfiltri"></div><div class="zcorpo" id="zcorpo"></div><div class="zmassa" id="zmassa"></div></div>';
     const corpo = U.$('#zcorpo', root);
+    /* collegamenti con iris: lavagne della board e dei suoi elementi, elementi appena arrivati */
+    const lav = Z.lavagne.motore(doc, P, () => { if (chiuso) return; lega(); if (!B.elementi().length) disegnaCorpo(); if (sel) Z.dettaglio.aggiorna(); }), nov = Z.lavagne.novita(B, osp);
 
     /* ---------- dati della vista ---------- */
     const colPer = (id) => B.dati.colonne[id];
@@ -130,8 +132,10 @@
     }
 
     /* ---------- corpo ---------- */
-    function disegna() { intestazione(); schede(); barra(); disegnaCorpo(); }
+    function lega() { const x = U.$('#zlega', root), h = lav.striscia(ed); x.innerHTML = h; x.hidden = !h; }
+    function disegna() { intestazione(); schede(); lega(); barra(); disegnaCorpo(); }
     function disegnaCorpo() {
+      nov.aggiorna();
       const sx = corpo.scrollLeft, sy = corpo.scrollTop;
       corpo.className = 'zcorpo v-' + V.tipo;
       if (V.tipo === 'kanban') corpo.innerHTML = kanban();
@@ -145,11 +149,11 @@
     }
     const cellaHtml = (e, c) => {
       const t = T()[c.tipo], k = e.id + '|' + c.id, mod = ed && !t.calcolata;
-      return '<td class="zc t-' + esc(c.tipo) + (B.cambiate.has(k) ? ' flash' : '') + (mod ? ' ed' : '') + '" data-el="' + esc(e.id) + '" data-col="' + esc(c.id) + '">' + t.mostra(B.valore(e.id, c), c, ctx, B.fatto(e.id)) + '</td>';
+      return '<td class="zc t-' + esc(c.tipo) + (B.cambiate.has(k) ? ' flash' : '') + (mod ? ' ed' : '') + '" data-el="' + esc(e.id) + '" data-col="' + esc(c.id) + '">' + (t.mostra(B.valore(e.id, c), c, ctx, B.fatto(e.id)) || Z.lavagne.nata(e, c)) + '</td>';
     };
     function riga(e, cols) {
       const f = B.figli(e.id), aperto = apertoPer(e, f), trasc = ed && !V.ordine;
-      return '<tr data-el="' + esc(e.id) + '" class="' + (selez.has(e.id) ? 'scelta ' : '') + (sel === e.id ? 'sel' : '') + '"' + (trasc ? ' draggable="true"' : '') + '><td class="zsel">' + casella(e.id) + '</td>' +
+      return '<tr data-el="' + esc(e.id) + '" class="' + (nov.nuovi.has(e.id) ? 'nuova ' : '') + (selez.has(e.id) ? 'scelta ' : '') + (sel === e.id ? 'sel' : '') + '"' + (trasc ? ' draggable="true"' : '') + '><td class="zsel">' + casella(e.id) + '</td>' +
         '<td class="zn"><span class="maniglia">' + (trasc ? ico('drag') : '') + '</span>' + (f.length || ed ? '<button class="esp' + (f.length ? ' ha' : '') + '" data-c="espandi" title="' + (f.length ? f.length + ' sotto-elementi' : 'Aggiungi sotto-elementi') + '">' + ico(aperto ? 'chevd' : 'chev') + '</button>' : '<span class="esp" aria-hidden="true"></span>') +
         '<span class="ntx' + (ed ? ' ed' : '') + '" data-c="nome">' + esc(e.nome || 'Senza nome') + '</span>' + (f.length ? '<button class="nsub" data-c="espandi" title="Sotto-elementi">' + f.length + '</button>' : '') +
         '<button class="apri" data-c="apri">Apri</button>' + bolla(e) + '</td>' +
@@ -159,6 +163,9 @@
       return f.map((s) => '<tr class="sub' + (selez.has(s.id) ? ' scelta' : '') + (sel === s.id ? ' sel' : '') + '" data-el="' + esc(s.id) + '"><td class="zsel">' + casella(s.id) + '</td><td class="zn"><span class="ind"></span><span class="ntx' + (ed ? ' ed' : '') + '" data-c="nome">' + esc(s.nome || 'Senza nome') + '</span><button class="apri" data-c="apri">Apri</button>' + bolla(s) + '</td>' + cols.map((c) => cellaHtml(s, c)).join('') + '<td></td></tr>').join('') +
         (ed ? '<tr class="subadd"><td></td><td colspan="' + (cols.length + 2) + '"><input data-addsub="' + esc(e.id) + '" placeholder="+ Aggiungi sotto-elemento"></td></tr>' : (f.length ? '' : '<tr class="subadd"><td></td><td colspan="' + (cols.length + 2) + '" class="muted small">Nessun sotto-elemento</td></tr>'));
     }
+    /* la board gemella appena nata dice da dove arrivano le attività */
+    const inAttesa = () => !!lav.gemella() && !B.elementi().length;
+    const vuotoGruppo = () => (inAttesa() ? 'Le azioni arrivano dalla lavagna' : 'Nessun elemento in questo gruppo');
     const nessuno = () => '<div class="vuoto">Nessun elemento corrisponde a ricerca e filtri. <button class="btn sm" data-c="notutto">Togli ricerca e filtri</button></div>';
     function tabella() {
       const cols = colonne(), gr = B.gruppi();
@@ -176,7 +183,7 @@
           (chiusoG ? '' : '<div class="ztw"><table class="zt" style="width:' + tot + 'px"><colgroup><col style="width:36px"><col style="width:340px">' + largh.map((w) => '<col style="width:' + w + 'px">').join('') + '<col style="width:44px"></colgroup>' +
           '<thead><tr><th class="zsel">' + (selezione ? '<input type="checkbox" data-selg="' + esc(g.id) + '"' + (tuttiSel ? ' checked' : '') + ' aria-label="Seleziona tutto il gruppo">' : '') + '</th><th class="zhn">Elemento' + (gi === 0 ? I('colonne') : '') + '</th>' + cols.map((c) => '<th data-hcol="' + esc(c.id) + '" data-pop' + (c.descrizione ? ' title="' + esc(c.descrizione) + '"' : '') + '><span class="hico">' + ico(T()[c.tipo].ico) + '</span>' + esc(c.nome) + (c.descrizione ? ico('info', 'hinfo') : '') + (V.ordine && V.ordine.col === c.id ? ico(V.ordine.dir > 0 ? 'down' : 'up', 'ord') : '') + '</th>').join('') + '<th>' + (ed ? '<button class="ib0" data-pop data-c="addcol" aria-label="Aggiungi colonna">' + ico('plus') + '</button>' : '') + '</th></tr></thead><tbody>' +
           els.map((e) => riga(e, cols)).join('') +
-          (ed ? '<tr class="zadd"><td></td><td colspan="' + (cols.length + 2) + '"><input data-addel="' + esc(g.id) + '" placeholder="+ Aggiungi elemento"></td></tr>' : (els.length ? '' : '<tr class="zadd"><td></td><td colspan="' + (cols.length + 2) + '" class="muted small znes">Nessun elemento in questo gruppo</td></tr>')) +
+          (ed && !els.length && inAttesa() && gi === 0 ? '<tr class="zadd"><td></td><td colspan="' + (cols.length + 2) + '" class="muted small znes">' + vuotoGruppo() + '</td></tr>' : '') + (ed ? '<tr class="zadd"><td></td><td colspan="' + (cols.length + 2) + '"><input data-addel="' + esc(g.id) + '" placeholder="+ Aggiungi elemento"></td></tr>' : (els.length ? '' : '<tr class="zadd"><td></td><td colspan="' + (cols.length + 2) + '" class="muted small znes">' + vuotoGruppo() + '</td></tr>')) +
           '</tbody>' + (els.length ? '<tfoot><tr class="zpiede"><td></td><td></td>' + cols.map((c) => '<td class="p-' + esc(c.tipo) + '">' + (T()[c.tipo].piede ? T()[c.tipo].piede(els.map((e) => B.valore(e.id, c)), c, ctx) : '') + '</td>').join('') + '<td></td></tr></tfoot>' : '') + '</table></div>') + '</section>';
       }).join('');
       return (out || nessuno()) + (ed && !fil ? '<button class="btn sm addg" data-c="addgruppo">' + ico('plus') + 'Aggiungi gruppo</button>' : '');
@@ -186,8 +193,8 @@
       const fil = filtrando();
       if (!B.gruppi().length) return '<div class="vuoto">Nessun gruppo. ' + (ed ? '<button class="btn sm" data-c="addgruppo">' + ico('plus') + 'Aggiungi gruppo</button>' : '') + '</div>';
       const out = B.gruppi().map((g) => { const els = visibili(g.id), av = B.calc.gruppi[g.id] || {}; if (fil && !els.length) return ''; return '<section class="zg" data-g="' + esc(g.id) + '" style="--gc:' + Z.colore(g.colore) + '"><div class="zgh"><button class="ib0 gchev" data-c="chiudi" aria-label="Apri o chiudi gruppo">' + ico(V.chiusi[g.id] ? 'chev' : 'chevd') + '</button><b class="gnome">' + esc(g.nome) + '</b><span class="gmeta">' + els.length + '</span><span class="gav">' + Z.barra(av.percentuale) + '</span>' + (ed ? '<button class="ib0" data-pop data-c="gmenu" aria-label="Azioni gruppo">' + ico('menu') + '</button>' : '') + '</div>' +
-        (V.chiusi[g.id] ? '' : '<div class="zschede">' + els.map((e) => { const f = B.figli(e.id); return '<button class="zscheda" data-el="' + esc(e.id) + '" data-c="apri" style="--sc:' + coloreStato(e) + '"><b>' + esc(e.nome || 'Senza nome') + '</b><span class="zsm">' + (st ? T().stato.mostra(B.cella(e.id, st.id), st) : '') + (dt ? T()[dt.tipo].mostra(B.cella(e.id, dt.id), dt, ctx, B.fatto(e.id)) : '') + (pers ? T().persona.mostra(B.cella(e.id, pers.id), pers, ctx) : '') + '</span>' + (f.length ? '<span class="zsm">' + Z.barra(B.calc.elementi[e.id]) + '<small class="muted">' + f.length + ' sotto-elementi</small></span>' : '') + '</button>'; }).join('') +
-          (ed ? '<input class="zaddm" data-addel="' + esc(g.id) + '" placeholder="+ Aggiungi elemento" enterkeyhint="done">' : (els.length ? '' : '<p class="muted small">Nessun elemento in questo gruppo.</p>')) + '</div>') + '</section>'; }).join('');
+        (V.chiusi[g.id] ? '' : '<div class="zschede">' + els.map((e) => { const f = B.figli(e.id); return '<button class="zscheda' + (nov.nuovi.has(e.id) ? ' nuova' : '') + '" data-el="' + esc(e.id) + '" data-c="apri" style="--sc:' + coloreStato(e) + '"><b>' + esc(e.nome || 'Senza nome') + '</b><span class="zsm">' + (st ? T().stato.mostra(B.cella(e.id, st.id), st) : '') + (dt ? T()[dt.tipo].mostra(B.cella(e.id, dt.id), dt, ctx, B.fatto(e.id)) : '') + (pers ? T().persona.mostra(B.cella(e.id, pers.id), pers, ctx) : '') + '</span>' + (f.length ? '<span class="zsm">' + Z.barra(B.calc.elementi[e.id]) + '<small class="muted">' + f.length + ' sotto-elementi</small></span>' : '') + '</button>'; }).join('') +
+          (ed ? '<input class="zaddm" data-addel="' + esc(g.id) + '" placeholder="+ Aggiungi elemento" enterkeyhint="done">' : (els.length ? '' : '<p class="muted small">' + vuotoGruppo() + '</p>')) + '</div>') + '</section>'; }).join('');
       return out || nessuno();
     }
     function kanban() {
@@ -484,6 +491,7 @@
     function menuBoard(b) {
       const voci = [];
       if (ed) voci.push({ testo: 'Aggiungi gruppo', ico: 'plus', fai: aggiungiGruppo }, { testo: 'Aggiungi colonna', ico: 'plus', fai: () => menuAddCol(b) });
+      if (lav.attiva) { const g = lav.di(''); if (g || ed) voci.push({ testo: g ? (g.lavagna.ruolo ? 'Apri lavagna' : 'Lavagna: chiedi accesso') : 'Crea lavagna', ico: 'link', fai: () => (g ? lav.apri(g, b) : lav.crea('', info.titolo, b)) }); }
       if (P.esporta) voci.push('-', { testo: 'Esporta CSV (vista corrente)', ico: 'down', fai: () => Z.csv.esporta(B, ctx, doc, visibili) }, { testo: 'Esporta CSV (tutta la board)', ico: 'down', fai: () => Z.csv.esporta(B, ctx, doc, null) },
         { testo: 'Scadenze nel calendario (.ics)', ico: 'cal', fai: () => Z.ics.esporta(Z.ics.dellaBoard(B, ctx, doc, visibili), doc.titolo) });
       if (ed) voci.push({ testo: 'Importa CSV', ico: 'up', fai: () => Z.csv.importa(B, ctx) }, '-', { testo: 'Cestino della board', ico: 'trash', fai: cestino });
@@ -539,6 +547,7 @@
     root.addEventListener('click', (e) => {
       const t = e.target;
       if (t.closest('[data-lk]') || t.closest('input[type=checkbox]')) return;
+      const lg = t.closest('[data-lega]'); if (lg) return lav.clicStriscia(lg);
       const mb = t.closest('[data-m]'); if (mb) return azioneMassa(mb);
       if (t.closest('[data-nopers]')) { V.persone = []; salvaV(); return disegna(); }
       if (t.closest('[data-noritardo]')) { V.ritardo = false; V.vistaId = null; salvaV(); return disegna(); }
@@ -621,7 +630,7 @@
     });
 
     /* ---------- dettaglio, conflitti, tempo reale ---------- */
-    function apri(id, tab) { sel = id; Z.dettaglio.apri(B, id, { ctx, modifica, elimina, nuovoElemento, duplica, apri, membri: () => membri, chiudi: () => { sel = null; disegnaCorpo(); } }, tab); disegnaCorpo(); }
+    function apri(id, tab) { sel = id; Z.dettaglio.apri(B, id, { ctx, lav, modifica, elimina, nuovoElemento, duplica, apri, membri: () => membri, chiudi: () => { sel = null; disegnaCorpo(); } }, tab); disegnaCorpo(); }
     const occupato = () => !!document.querySelector('.pop') || (document.activeElement && document.activeElement.closest && document.activeElement.closest('.zb,.zdet') && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && document.activeElement.type !== 'checkbox');
     async function ricarica() {
       if (chiuso) return;
@@ -672,12 +681,15 @@
     let larghezza = innerWidth;
     const suRidim = U.debounce(() => { if (chiuso || innerWidth === larghezza) return; larghezza = innerWidth; UI.chiudiPop(); barra(); disegnaCorpo(); }, 200);
     addEventListener('resize', suRidim);
-    disegna();
+    disegna(); lav.leggi();
+    const vai = (id) => { const e0 = B.dati.elementi[id]; if (!e0 || e0.eliminato) return false; if (e0.padre) { V.aperti[e0.padre] = true; disegnaCorpo(); } apri(id); const r = U.$('[data-el="' + CSS.escape(id) + '"]', corpo); if (r) r.scrollIntoView({ block: 'center' }); return true; };
     let daAprire = null; try { daAprire = sessionStorage.getItem('zeno:apriEl'); sessionStorage.removeItem('zeno:apriEl'); } catch (e) { /* */ }
-    if (daAprire && B.dati.elementi[daAprire]) { const e0 = B.dati.elementi[daAprire]; if (e0.padre) { V.aperti[e0.padre] = true; disegnaCorpo(); } apri(daAprire); }
+    if (daAprire) vai(daAprire);
     if (B.coda.length) B.svuota();
     return {
-      chiudi() { chiuso = true; clearTimeout(attesa); UI.chiudiPop(); stacca(); removeEventListener('resize', suRidim); document.removeEventListener('visibilitychange', suRitorno); clearInterval(giro); if (staccaCh) staccaCh(); if (ch) ch.chiudi(); N.Sync.asc = N.Sync.asc.filter((f) => f !== suSync); Z.dettaglio.chiudi(true); N.Sync.imposta({ attesa: 0 }); }
+      /* un indirizzo che punta a un elemento della board aperta (anche da iris) ne apre il dettaglio */
+      vai(id) { if (!vai(id)) UI.toast('Elemento eliminato o non più disponibile'); },
+      chiudi() { chiuso = true; nov.segna(); lav.chiudi(); clearTimeout(attesa); UI.chiudiPop(); stacca(); removeEventListener('resize', suRidim); document.removeEventListener('visibilitychange', suRitorno); clearInterval(giro); if (staccaCh) staccaCh(); if (ch) ch.chiudi(); N.Sync.asc = N.Sync.asc.filter((f) => f !== suSync); Z.dettaglio.chiudi(true); N.Sync.imposta({ attesa: 0 }); }
     };
   };
 })(window.N = window.N || {});

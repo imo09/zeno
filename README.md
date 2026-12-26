@@ -4,7 +4,7 @@ Board di lavoro di nautargo, PWA statica pubblicata con GitHub Pages su `zeno.na
 
 - `nucleo/`: guscio comune a iris, identico nei due repository (accesso, impostazioni, aiuto, stile, strato dati). Il server comune sta nel repository iris, cartella `server/`.
 - `versione.js`: l'unico punto in cui si scrivono nome e versione.
-- `js/modelli.js`: catalogo dei modelli (otto board pronte e la board di esempio "Trasloco"), scritti come elenchi di operazioni; `js/partenze.js`: striscia dei modelli nella pagina iniziale, finestra "Nuova board", benvenuto a pagina iniziale vuota.
+- `nucleo/modelli.js`: catalogo dei modelli (nove board pronte e la board di esempio "Trasloco"), scritti come elenchi di operazioni; `js/partenze.js`: striscia dei modelli nella pagina iniziale, finestra "Nuova board", benvenuto a pagina iniziale vuota.
 - `privacy.html`: informativa sulla privacy, uguale nelle due app. `sw.js`: elenco dei file tenuti per l'uso senza rete, informativa compresa.
 - Sicurezza della pagina: `index.html` e `privacy.html` dichiarano la regola di sicurezza dei contenuti in un `meta`. Il divieto di mostrare l'app nella cornice di un altro sito (`frame-ancestors`) vale solo come intestazione del server, e GitHub Pages non permette di aggiungerne: per questo `nucleo/avvio.js` controlla `window.top` e dentro una cornice l'app non parte. `connect-src` ammette anche il server locale sulla porta 8787: serve allo sviluppo in locale e alle prove, che usano la pagina così com'è.
 - Stato e scelte fino alla 0.5: `iris-zeno-handoff-0.5.md` nel repository iris. Piano della 0.7 e delle versioni seguenti: `iris-zeno-piano-0.7.md`, sempre nel repository iris.

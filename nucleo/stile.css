@@ -302,3 +302,20 @@ header.top.osp .chip.ruolo { display: inline-flex; flex: 0 0 auto; }
 .glist { display: flex; flex-direction: column; gap: 8px; }
 .dcard.grow { cursor: default; } .dcard.grow .dtx small { white-space: normal; overflow-wrap: anywhere; }
 @media (max-width: 480px) { header.top.osp .brand .bt { display: none; } header.top.osp .btn.sm { padding: 0 8px; } }
+
+/* iris + zeno: marchi piccoli, pillole dei documenti, gruppi, avvisi di accesso */
+.mk { width: 18px; height: 18px; flex: 0 0 auto; border-radius: 5px; vertical-align: -4px; } [data-tema=scuro] .mk { box-shadow: 0 0 0 1px var(--line); }
+.insieme { max-width: 1120px; } .insieme h1 .ibtn { vertical-align: middle; }
+.grus { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 16px; align-items: start; }
+.gru { background: var(--sup); border: 1px solid var(--line); border-radius: var(--r); padding: 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.gru header { display: flex; align-items: center; gap: 8px; } .gru h2 { font-size: 15px; margin: 0; overflow-wrap: anywhere; } .gru header small { white-space: nowrap; } .gru .ey { margin: 4px 0 -4px; }
+.pils { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.pil { display: inline-flex; align-items: center; gap: 7px; max-width: 100%; min-height: 34px; padding: 4px 10px; border: 1px solid var(--bordo); border-radius: 6px; font-size: 12.5px; font-weight: 600; text-decoration: none; background: var(--sup); color: var(--fg); }
+.solitari { margin-top: 22px; }
+.pil:hover { background: var(--hover); } .pil-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .pil-p:empty { display: none; } .solitari .pil { border-color: var(--line); }
+.lega { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13.5px; } .lega li { display: flex; gap: 8px; overflow-wrap: anywhere; } .lega li::before { content: ''; flex: 0 0 8px; height: 8px; margin-top: 6px; border-radius: 50%; background: var(--verde); }
+.acc { background: var(--warnb); border-radius: 6px; padding: 10px 12px; margin: 0 0 4px; } .acc.solo-f { background: var(--sup2); border: 1px solid var(--line2); } .acc h3 { font-size: 13.5px; margin: 0 0 6px; } .acc div + h3 { margin-top: 12px; } .acc-t { margin: 0 0 2px; } .chip.serve { background: var(--sup); color: var(--warn); }
+.acc-r { display: flex; align-items: center; gap: 10px; padding: 8px 0; flex-wrap: wrap; } .acc-r + .acc-r { border-top: 1px solid var(--line); } .acc-r .ptx { flex: 1 1 200px; min-width: 0; } .acc-r .ptx b, .acc-r .ptx small { white-space: normal; overflow-wrap: anywhere; } .acc-r .ptx small { color: var(--fg); opacity: .86; } .acc-az { display: flex; gap: 6px; flex-wrap: wrap; }
+.acc summary { cursor: pointer; font-size: 13px; padding: 4px 0; }
+.chiuso { max-width: 520px; margin: 8vh auto 0; } .chiuso .azioni { justify-content: center; }
+#top .btn.punto, .selapp a.punto { position: relative; } #top .btn.punto::after, .selapp a.punto::after { content: ''; position: absolute; top: -3px; right: -3px; width: 10px; height: 10px; border-radius: 50%; background: var(--acct); border: 2px solid var(--sup); }

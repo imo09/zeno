@@ -35,14 +35,15 @@
   const quanti = (n) => (n === 1 ? '1 documento' : n + ' documenti');
   const mem = (st, k, v) => { try { if (v === undefined) return st.getItem(k); if (v === null) st.removeItem(k); else st.setItem(k, v); } catch (e) { /* */ } return null; };
 
-  /* lasciapassare dall'altra app (#/passa/<gettone>): il gettone si toglie dall'indirizzo appena letto, prima di qualunque altra cosa.
+  /* lasciapassare dall'altra app (#/passa/<gettone>, seguito se serve da dove andare: #/passa/<gettone>/d/<documento>/<oggetto>): il gettone
+     si toglie dall'indirizzo appena letto, prima di qualunque altra cosa, e nell'indirizzo resta solo la destinazione.
      Restituisce null se l'indirizzo non è un passaggio, una stringa vuota se il gettone non ha una forma valida */
-  const GETTONE = /^[A-Za-z0-9._~-]{8,300}$/;
+  const GETTONE = /^[A-Za-z0-9._~-]{8,300}$/, META = /^(?:d\/[\w-]{1,64}(?:\/[\w-]{1,64})?|p\/[a-z]{1,20})$/, OGGETTO = /^[\w-]{1,64}$/;
   /* token e codici non restano nell'indirizzo né nella cronologia: letti, la voce in uso viene sostituita (senza `hashchange`) */
   const indirizzo = (h) => { try { history.replaceState(null, '', location.pathname + location.search + '#/' + (h || '')); } catch (e) { location.hash = '#/' + (h || ''); } };
   const prendiPassa = () => {
-    const m = /^#\/?passa(?:\/([^/?#]*))?/.exec(location.hash || ''); if (!m) return null;
-    indirizzo('');
+    const m = /^#\/?passa(?:\/([^/?#]*))?(?:\/([^?#]*))?/.exec(location.hash || ''); if (!m) return null;
+    indirizzo(META.test(m[2] || '') ? m[2] : '');
     return GETTONE.test(m[1] || '') ? m[1] : '';
   };
   let passa = prendiPassa();
@@ -110,6 +111,7 @@
         if (Shell.ospite && Shell.doc && (m.cosa === 'lettura' || m.cosa === 'membri' || m.cosa === 'documenti') && (!m.doc || m.doc === Shell.doc.id)) Shell.ricontrollaLettura();
       });
       addEventListener('hashchange', () => Shell.disegna());
+      document.addEventListener('click', Shell.clicVerso, true);
       addEventListener('beforeunload', () => Pres.esci());
       /* mai perdite silenziose: un errore dello strato dati che nessuno ha raccolto arriva comunque a schermo */
       addEventListener('unhandledrejection', (e) => { const r = e.reason; if (r && r.codice && r.message) { e.preventDefault(); UI.errore(r); } });
@@ -217,7 +219,7 @@
         return true;
       } catch (e) { console.error(e); UI.toast('Non salvato: aggiornamento rimandato', 'bad'); return false; }
     },
-    rotta() { const h = (location.hash || '').replace(/^#\/?/, '').split('/'); return { r: h[0] || '', id: h[1] || '' }; },
+    rotta() { const h = (location.hash || '').replace(/^#\/?/, '').split('/'); return { r: h[0] || '', id: h[1] || '', obj: OGGETTO.test(h[2] || '') ? h[2] : '' }; },
     vai(h) { location.hash = '#/' + (h || ''); },
     /* gli identificativi arrivano anche dai dati condivisi: si guarda solo ciò che l'elenco contiene davvero */
     nome(id) { const p = Object.prototype.hasOwnProperty.call(Shell.persone, id) ? Shell.persone[id] : null; return p ? (p.nome || breve(p.email) || 'Utente') : 'Utente'; },
@@ -264,16 +266,20 @@
         return Shell.accesso(root, err, nota);
       }
       const daUnire = inScheda('np:invito'); if (daUnire) inScheda('np:invito', null);
-      if (rt.r === 'd' && Shell.doc && Shell.doc.id === rt.id) return;
+      if (rt.r === 'd' && Shell.doc && Shell.doc.id === rt.id) return Shell.mostra(rt);
       root.innerHTML = '<div class="guscio"><header class="top" id="top"></header><main class="vista" id="vista"></main></div>';
       UI.posaStriscia();
       if (rt.r === 'd') {
-        try { Shell.doc = await D.documenti.apri(rt.id); } catch (e) { UI.errore(e); return Shell.vai(''); }
+        try { Shell.doc = await D.documenti.apri(rt.id); } catch (e) {
+          /* un documento che c'è ma non è condiviso con questa persona: si può chiedere l'accesso */
+          if (e.codice === 'permesso' && N.Insieme) { Shell.barra(); return N.Insieme.chiuso(U.$('#vista'), rt.id); }
+          UI.errore(e); return Shell.vai('');
+        }
         if (Shell.doc.eliminato) { UI.toast('Il documento è nel cestino'); Shell.doc = null; return Shell.vai(''); }
         Shell.barra(); Pres.entra(Shell.doc.id);
         if (Shell.backupDaFare === undefined) Shell.promemoria();
         try { Shell.vista = await Shell.cfg.apri(Shell.doc, U.$('#vista'), Shell); } catch (e) { console.error(e); U.$('#vista').innerHTML = '<div class="vuoto"><p>Non è stato possibile aprire il documento.</p><p class="muted small">' + esc(e.message) + '</p></div>'; }
-        return;
+        return Shell.mostra(Shell.rotta());
       }
       Shell.barra();
       /* link con ruolo: chi lo apre entra tra i collaboratori con quel ruolo, dopo averlo confermato sulla pagina iniziale */
@@ -285,8 +291,15 @@
       if (rt.r === 'gestione') { if (Shell.utente.master) return Shell.gestione(U.$('#vista')); return Shell.vai(''); }
       /* le pagine dell'app si cercano solo tra quelle dichiarate, mai tra le proprietà ereditate (#/p/constructor) */
       const pagine = Shell.cfg.pagine, pag = pagine && Object.prototype.hasOwnProperty.call(pagine, rt.id) ? pagine[rt.id] : null;
+      if (rt.r === 'p' && rt.id === 'insieme' && N.Insieme && Shell.collegate()) return N.Insieme.pagina(U.$('#vista'), Shell);
       if (rt.r === 'p' && pag) return pag.disegna(U.$('#vista'), Shell);
       return Shell.home(U.$('#vista'));
+    },
+    /* oggetto indicato dall'indirizzo (#/d/<documento>/<oggetto>): la vista lo mostra (vista.vai) e l'indirizzo torna a quello del solo
+       documento, così lo stesso collegamento funziona anche una seconda volta */
+    mostra(rt) {
+      if (rt.r !== 'd' || !rt.obj || !Shell.doc || Shell.doc.id !== rt.id || !Shell.vista) return;
+      indirizzo('d/' + rt.id); if (Shell.vista.vai) try { Shell.vista.vai(rt.obj); } catch (e) { console.error(e); }
     },
     /* schermata a tutta pagina, con il marchio, per ciò che va detto fuori dall'app: un link che non vale più, un invito da accettare */
     schermo(root, titolo, testo, azioni, sotto) {
@@ -379,7 +392,7 @@
         (d ? '<button class="btn sm" data-c="condividi" aria-label="' + (P.invita ? 'Condividi' : 'Persone') + '">' + ico(P.invita ? 'share' : 'users') + '<span class="solo-l">' + (P.invita ? 'Condividi' : 'Persone') + '</span></button>' : '') +
         '<button class="ib0 ing" id="ing" data-c="impostazioni">' + ico('gear') + '</button>' +
         '<button class="ib0 me' + (manca ? ' punto' : '') + '" data-pop data-c="me" aria-label="Menu utente' + (manca ? ': manca la password' : '') + '">' + UI.avatar(u, 32) + '</button>';
-      Shell.disegnaStato(); Shell.disegnaPres(); Shell.disegnaPromemoria();
+      Shell.disegnaStato(); Shell.disegnaPres(); Shell.disegnaPromemoria(); if (N.Insieme) N.Insieme.segnala();
       if (N.Avvio) N.Avvio.barra();
       top.onclick = (e) => {
         /* selettore: un clic semplice passa all'altra app con il lasciapassare; con un tasto modificatore il link si apre com'è */
@@ -395,7 +408,7 @@
       };
     },
     /* selettore delle app nella barra: le posizioni accese della configurazione (un'app con il suo indirizzo, oppure una vista del guscio) */
-    posizioni() { const K = N.CONFIG || {}; return (K.selettore || []).filter((p) => p && p.id && !p.spenta && (p.vista || (K.app || {})[p.app])); },
+    posizioni() { const K = N.CONFIG || {}; return (K.selettore || []).filter((p) => p && p.id && !p.spenta && (p.vista ? Shell.collegate() : (K.app || {})[p.app])); },
     posAttiva(p) { const rt = Shell.rotta(), inVista = rt.r === 'p' && Shell.posizioni().some((x) => x.vista && x.vista === rt.id); return p.vista ? rt.r === 'p' && rt.id === p.vista : !inVista && p.app === Shell.cfg.app; },
     indirizzo(app) { return String(((N.CONFIG || {}).app || {})[app] || '').replace(/\/+$/, ''); },
     /* da un'app all'altra: salva, chiede al server un lasciapassare monouso e apre l'altra app, dove entra la stessa persona.
@@ -403,17 +416,38 @@
     async cambiaApp(p, el) {
       if (p.vista) return Shell.vai('p/' + p.vista);
       if (p.app === Shell.cfg.app) return Shell.vai('');
-      const base = Shell.indirizzo(p.app); if (!base || Shell.inPassaggio) return;
+      return Shell.versoApp(p.app, '', el);
+    },
+    /* `coda` è dove andare nell'altra app, senza #/ ("d/<documento>/<oggetto>"); vuota porta alla sua pagina iniziale */
+    async versoApp(app, coda, el) {
+      if (app === Shell.cfg.app) return Shell.vai(coda);
+      const base = Shell.indirizzo(app), meta = META.test(coda || '') ? coda : ''; if (!base || Shell.inPassaggio) return;
       Shell.inPassaggio = true; if (el) el.setAttribute('aria-busy', 'true');
       try {
         if (!(await Shell.salvaPrima())) return;
         let g = '';
         if (D.modo !== 'prova' && Shell.utente) {
           /* senza rete non si parte; se il lasciapassare non arriva per altri motivi si va lo stesso, e di là si entra come sempre */
-          try { g = (await D.accesso.lasciapassare(p.app)).gettone; } catch (e) { if (e.codice === 'rete') return UI.errore(e); if (!Shell.utente) return; console.warn(e); }
+          try { g = (await D.accesso.lasciapassare(app)).gettone; } catch (e) { if (e.codice === 'rete') return UI.errore(e); if (!Shell.utente) return; console.warn(e); }
         }
-        location.href = base + '/' + (GETTONE.test(g) ? '#/passa/' + g : '');
+        location.href = base + '/' + (GETTONE.test(g) ? '#/passa/' + g + (meta ? '/' + meta : '') : meta ? '#/' + meta : '');
       } finally { Shell.inPassaggio = false; if (el && el.isConnected) el.removeAttribute('aria-busy'); }
+    },
+    /* indirizzo di un documento (e di un suo oggetto) nell'una o nell'altra app: è un collegamento vero, che si può copiare e incollare */
+    linkDoc(app, doc, obj) { return (app === Shell.cfg.app ? location.origin + location.pathname.replace(/\/(?:index\.html)?$/, '') : Shell.indirizzo(app)) + '/#/d/' + doc + (obj ? '/' + obj : ''); },
+    /* il contrario: { app, doc, obj } se il testo è l'indirizzo di un documento di una delle due app, altrimenti null */
+    leggiLink(url) {
+      const K = (N.CONFIG || {}).app || {}, m = /^(\S+?)\/?(?:index\.html)?#\/?d\/([\w-]{1,64})(?:\/([\w-]{1,64}))?$/.exec(String(url || '').trim()); if (!m) return null;
+      const app = Object.keys(K).find((k) => Shell.indirizzo(k) === m[1]) || (m[1] === location.origin + location.pathname.replace(/\/(?:index\.html)?$/, '') ? Shell.cfg.app : ''); return app ? { app, doc: m[2], obj: m[3] || '' } : null;
+    },
+    /* le due app vedono gli stessi documenti: sempre con il server, in modalità prova solo se stanno allo stesso indirizzo */
+    collegate() { if (D.modo !== 'prova') return true; try { return Object.keys((N.CONFIG || {}).app || {}).filter((k) => k !== Shell.cfg.app).some((k) => new URL(Shell.indirizzo(k)).origin === location.origin); } catch (e) { return false; } },
+    /* un clic semplice su un collegamento a un documento dell'altra app passa con il lasciapassare, nella stessa scheda; con un tasto
+       modificatore (scheda nuova) il collegamento si apre com'è. Vale per ogni collegamento della pagina, anche scritto dalle persone */
+    clicVerso(e) {
+      if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || !Shell.utente || Shell.ospite) return;
+      const a = e.target.closest && e.target.closest('a[href]'), l = a && Shell.leggiLink(a.href); if (!l || l.app === Shell.cfg.app) return; /* dentro la stessa app basta il collegamento */
+      e.preventDefault(); e.stopPropagation(); UI.chiudiPop(); Shell.versoApp(l.app, 'd/' + l.doc + (l.obj ? '/' + l.obj : ''), a);
     },
     /* promemoria di backup: un puntino sull'ingranaggio quando l'ultimo backup (o, se non c'è, il documento più vecchio) ha più di 7 giorni */
     async promemoria(docs) {
@@ -452,7 +486,7 @@
         Shell.passwordManca() ? { testo: 'Imposta una password', ico: 'key', punto: true, fai: () => Shell.password() } : null,
         { testo: 'Rubrica', ico: 'book', fai: () => Shell.rubrica() },
         u.master ? { testo: 'Gestione piattaforma', ico: 'shield', fai: () => Shell.vai('gestione') } : null,
-        altre.length ? '-' : null].concat(altre.map((p) => ({ testo: 'Vai a ' + p.nome, ico: 'flip', fai: () => Shell.cambiaApp(p) })), [
+        altre.length ? '-' : null].concat(altre.map((p) => ({ testo: 'Vai a ' + p.nome, ico: 'flip', punto: p.id === 'insieme' && N.Insieme && N.Insieme.daSistemare > 0, fai: () => Shell.cambiaApp(p) })), [
         '-',
         D.modo === 'prova' ? { testo: 'Cambia utente (prova)', ico: 'users', fai: async () => { await D.accesso.esci(); Shell.utente = null; Shell.archivio(); Shell.vai(''); Shell.disegna(); } }
           : { testo: 'Esci', ico: 'out', fai: () => Shell.esci(false) },
@@ -831,7 +865,7 @@
       const w = UI.modale('<h2>' + (invita ? 'Condividi' : 'Persone di') + ' "' + esc(d.titolo) + '" ' + Shell.i('condivisione') + '</h2>' +
         (invita ? '<form class="riga" id="cinv"><input name="email" type="email" list="crub" autocomplete="off" placeholder="Email o nome dalla rubrica" aria-label="Email, o nome di un contatto della rubrica" required><datalist id="crub"></datalist><select name="ruolo" aria-label="Ruolo">' + ruoli('editor', admin) + '</select><button class="btn pri">Invita</button></form>' +
           '<p class="muted small cnota">Parte un\'email da ' + esc(mitt) + ' con il link al documento' + (d.lettura === false ? '' : ': chi la riceve può leggerlo subito') + ', e per modificarlo accede con quell\'indirizzo. ' + Shell.i('inviti') + '</p>' : '<p class="muted small">Invitano gli Admin e gli Editor del documento.</p>') +
-        '<h3 class="h3">Persone</h3><div id="cmem" class="plist2"></div><div id="catt"></div>' +
+        '<div id="cacc"></div><h3 class="h3">Persone</h3><div id="cmem" class="plist2"></div><div id="catt"></div>' +
         (admin ? '<div class="psez">' + sez('lettura', 'Lettura con il link ' + Shell.i('lettura'), '<label class="sw"><input type="checkbox" name="lettura"><span>Chi ha un link può leggere senza accedere</span></label><form class="riga" id="clett"><select name="giorni" aria-label="Scadenza del link di lettura"><option value="7">Scade tra 7 giorni</option><option value="30">Scade tra 30 giorni</option><option value="0">Senza scadenza</option></select><button class="btn">' + ico('link') + 'Crea link di lettura</button></form><div id="clinkl"></div>') +
           sez('link', 'Link con ruolo', '<p class="muted small">Chi apre il link e accede entra nel documento con quel ruolo.</p><form class="riga" id="clink"><select name="ruolo" aria-label="Ruolo del link"><option value="lettore">Lettore</option><option value="editor">Editor</option></select><select name="giorni" aria-label="Scadenza"><option value="7">Scade tra 7 giorni</option><option value="30">Scade tra 30 giorni</option><option value="0">Senza scadenza</option></select><button class="btn">' + ico('link') + 'Crea link</button></form><div id="clinks"></div>') +
           (capo ? sez('cedi', 'Cedi il documento ' + Shell.i('cessione'), '<p class="muted small">Il titolare è l\'Admin sul cui spazio conta il documento: solo lui lo elimina per sempre, cambia o toglie gli altri Admin e lo cede.</p><form class="riga" id="ccedi"><select name="utente" aria-label="Nuovo titolare" required></select><button class="btn">Cedi il documento</button></form>') : '') +
@@ -875,6 +909,7 @@
       /* ogni scrittura dichiara l'esito: se non riesce lo dice e l'elenco torna a mostrare ciò che è salvato */
       const fai = async (f) => { try { await f(); } catch (er) { UI.errore(er.codice === 'attesa' && er.attesa ? new Error(er.message + ' (tra ' + (er.attesa > 5400 ? Math.ceil(er.attesa / 3600) + ' ore' : minuti(er.attesa)) + ')') : er); } await ridisegna().catch(() => { /* */ }); };
       const invitato = (r, email) => { UI.toast(r.diretto ? (r.inviata ? 'Aggiunto al documento: email inviata' : 'Aggiunto al documento') : r.inviata ? 'Invito inviato a ' + email : 'Invito creato: l\'email non è partita, si potrà inviare di nuovo', '', prova && r.invitoProva ? { testo: 'Apri il link', fai: () => window.open(base + '#/invito/' + r.invitoProva.token, '_blank', 'noopener') } : null); };
+      if (!master && N.Insieme && Shell.utente) N.Insieme.monta(U.$('#cacc', w.el), d.id, (c) => { if (c === 'cambia') ridisegna().catch(() => { /* resta l'elenco di prima */ }); });
       await ridisegna().catch((er) => UI.errore(er));
       if (invita) w.el.querySelector('#cinv').onsubmit = (e) => { e.preventDefault(); const f = e.target, email = f.email.value.trim(); if (!email) return; fai(async () => { invitato(await D.condivisione.invita(d.id, email, f.ruolo.value), email); f.email.value = ''; }); };
       if (admin) {

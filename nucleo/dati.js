@@ -691,7 +691,7 @@
   /* i legami che rispettano una condizione, come li vede la persona: del documento che non può aprire resta solo l'identificativo */
   async function legamiDi(u, cond) {
     const docs = await tab('documenti'), mem = await tab('membri'), ruolo = (d) => (d.proprietario === u.id ? 'admin' : (mem[d.id + '|' + u.id] || {}).ruolo || null);
-    const capo = (id) => { const d = docs[id], r = ruolo(d); return r ? { id, titolo: d.titolo, ruolo: r, eliminato: !!d.eliminato } : { id, titolo: null, ruolo: null, eliminato: false }; };
+    const capo = (id) => { const d = docs[id], r = ruolo(d); return r ? { id, titolo: d.titolo, ruolo: r, eliminato: !!d.eliminato, modificato: d.modificato } : { id, titolo: null, ruolo: null, eliminato: false, modificato: null }; };
     return Object.values(await tab('legami')).filter((g) => docs[g.lavagna] && docs[g.board] && cond(g)).sort((a, b) => a.n - b.n).map((g) => ({ id: g.id, tipo: g.tipo, lavagna: capo(g.lavagna), oggetto: g.oggetto, board: capo(g.board), elemento: g.elemento, chi: g.chi, il: g.il, sospeso: !!g.sospeso }));
   }
   const apertiEntrambi = (g) => !g.sospeso && g.lavagna.ruolo && g.board.ruolo && !g.lavagna.eliminato && !g.board.eliminato;
@@ -751,7 +751,7 @@
       const { u } = await serve(docId, 'editor'), vicini = (await legamiDi(u, (g) => g.lavagna === docId || g.board === docId)).map((g) => (g.lavagna.id === docId ? g.board : g.lavagna)).filter((d) => d.ruolo);
       const p = (await tab('profili'))[persona]; let sua = false; for (const d of p && vicini.length ? (await D.documenti.elenca('iris')).concat(await D.documenti.elenca('zeno')) : []) if (d.membri.includes(persona)) sua = true;
       if (!sua) throw errore('assente', 'Questa persona non è in un documento collegato');
-      const x = await D.condivisione.invita(docId, p.email, ruolo); await mutaTab('richieste', (t) => { delete t[docId + '|' + persona]; }); return { diretto: x.diretto, inviata: x.inviata };
+      const x = await D.condivisione.invita(docId, p.email, ruolo); await mutaTab('richieste', (t) => { delete t[docId + '|' + persona]; }); if (x.diretto) avvisa('legami', {}); return { diretto: x.diretto, inviata: x.inviata };
     },
     async chiedi(docId) {
       const u = await devoEssere(), d = (await tab('documenti'))[docId]; if (!d || d.eliminato) throw errore('assente', 'Il documento non c\'è più'); if (await ruoloSu(docId, u.id)) throw errore('esiste', 'Hai già accesso a questo documento');
@@ -768,7 +768,7 @@
     async rispondi(docId, persona, ruolo) {
       const g = await gestione(docId, 'admin'), k = docId + '|' + persona; if (ruolo && ruolo !== 'lettore' && ruolo !== 'editor') throw errore('ruolo', 'Una richiesta si accetta come Editor o come Lettore'); if (g.d.eliminato) throw errore('cestino', 'Il documento è nel cestino: ripristinalo per invitare');
       let c = false; await mutaTab('richieste', (t) => { if (!t[k] || t[k].stato !== 'chiesta') return; c = true; if (ruolo) delete t[k]; else Object.assign(t[k], { stato: 'rifiutata', il: U.ora() }); }); if (!c) throw errore('assente', 'La richiesta non c\'è più');
-      if (ruolo) { await mutaTab('membri', (m) => { m[k] = { documento: docId, utente: persona, ruolo, dal: U.ora() }; }); await annota(docId, g, 'invita', 'Richiesta di accesso di ' + nomeDi((await tab('profili'))[persona]) + ' accettata, come ' + NOMI_RUOLI[ruolo]); avvisa('membri', { doc: docId }); }
+      if (ruolo) { await mutaTab('membri', (m) => { m[k] = { documento: docId, utente: persona, ruolo, dal: U.ora() }; }); await annota(docId, g, 'invita', 'Richiesta di accesso di ' + nomeDi((await tab('profili'))[persona]) + ' accettata, come ' + NOMI_RUOLI[ruolo]); avvisa('membri', { doc: docId }); avvisa('legami', {}); }
       avvisa('richieste', { doc: docId });
     }
   };

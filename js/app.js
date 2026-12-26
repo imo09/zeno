@@ -37,18 +37,12 @@
     });
     await D.zeno.importa(d.id, n);
   }
-  /* board nuova da un modello del catalogo (js/modelli.js): le operazioni del modello diventano la board, scritta in un colpo
+  /* board nuova da un modello del catalogo (nucleo/modelli.js): le operazioni del modello diventano la board, scritta in un colpo
      solo e con il log vuoto, come per la copia. Poi arrivano descrizione, viste salvate e, per la board di esempio, commenti
      e modifiche che lasciano traccia nel log. Tutto è scritto a nome di chi crea */
   async function daCatalogo(d, scelta) {
-    const io = N.Shell.utente.id, x = Z.modelli.componi(scelta.modello, { esempi: scelta.esempi !== false, utente: io });
-    await D.zeno.importa(d.id, Z.modelli.board(x.ops, io));
-    /* da qui la board esiste: ciò che non riesce si dice, senza ripiegare sulla board vuota */
-    try {
-      if (x.dopo.length) { const e = await D.zeno.applica(d.id, x.dopo); if ((e.rifiutate || []).length || (e.conflitti || []).length) throw new Error('alcune modifiche di esempio non sono state accettate'); }
-      if (x.descrizione) await D.documenti.descrivi(d.id, x.descrizione);
-      for (const v of x.viste) await D.zeno.salvaVista(Object.assign({ board: d.id }, v));
-    } catch (e) { console.warn(e); UI.toast('Board creata, ma non del tutto: ' + ((e && e.message) || 'descrizione o viste salvate non sono arrivate'), 'bad'); return; }
+    const x = await Z.modelli.scrivi(d, scelta.modello, scelta.esempi);
+    if (x.manca) return UI.toast('Board creata, ma non del tutto: ' + x.manca, 'bad');
     const esempio = scelta.modello === Z.modelli.ESEMPIO.id;
     UI.toast(esempio ? 'Esempio "' + x.modello.nome + '" creato: è una board tua, da modificare o eliminare quando vuoi' : 'Board creata dal modello "' + x.modello.nome + '"' + (scelta.esempi !== false ? ', con righe di esempio' : ''));
   }
@@ -188,6 +182,8 @@
     /* scelta: { titolo } per la board vuota, { modello, esempi } per un modello del catalogo, { copia } per una tua board */
     creaContenuto: async (d, scelta) => {
       scelta = scelta || {};
+      /* la lavagna gemella in iris: se non riesce la board resta, e si dice */
+      if (scelta.gemella) { try { await Z.lavagne.creaGemella(d, scelta.gemella); } catch (e) { UI.errore(new Error('Board creata, lavagna gemella no: ' + (e.message || 'riprova'))); } }
       if (scelta.copia) {
         try { await daCopia(d, scelta.copia); UI.toast('Board creata da una tua board: stato, owner e date ripartono da zero'); return; }
         catch (e) { console.warn(e); UI.toast('Non riesco a leggere la board di partenza: creo una board vuota', 'bad'); }
@@ -202,7 +198,7 @@
        vuote. Una coda che ha ancora scritture da mandare resta nella scheda: partono quando la stessa persona rientra */
     pulisci: () => {
       const chiavi = (st) => { const l = []; for (let i = 0; i < st.length; i++) l.push(st.key(i)); return l; };
-      try { chiavi(localStorage).forEach((k) => { if (k.indexOf('zeno:v:') === 0) localStorage.removeItem(k); }); } catch (e) { /* */ }
+      try { chiavi(localStorage).forEach((k) => { if (k.indexOf('zeno:v:') === 0 || k.indexOf('zeno:visto:') === 0) localStorage.removeItem(k); }); } catch (e) { /* */ }
       try { chiavi(sessionStorage).forEach((k) => { if (k.indexOf('zcoda:') !== 0) return; let c = null; try { c = JSON.parse(sessionStorage.getItem(k)); } catch (e) { c = null; } if (!Array.isArray(c) || !c.length) sessionStorage.removeItem(k); }); } catch (e) { /* */ }
     },
     pagine: { mie: { disegna: mie } },
