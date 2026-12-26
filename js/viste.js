@@ -38,7 +38,7 @@
     let sel = null, attesa = null, chiuso = false, scorriOggi = V.tipo === 'timeline';
     const selez = new Set();
     const salvaV = () => { if (osp) return; try { localStorage.setItem(chiaveV, JSON.stringify(V)); } catch (e) { /* */ } };
-    const ctx = { nome: (id) => shell.nome(id), profilo: (id) => shell.profiloDi(id), io: () => (shell.utente ? shell.utente.id : null), membri: () => membri.filter((m) => m.utente), puoModificare: ed, permessi: P };
+    const ctx = { nome: (id) => shell.nome(id), profilo: (id) => shell.profiloDi(id), io: () => (shell.utente ? shell.utente.id : null), membri: () => membri.filter((m) => m.utente), puoModificare: ed };
     /* nei filtri per persona "Me" vale solo per chi ha un conto */
     const primaPersona = () => (osp ? (ctx.membri()[0] || {}).utente || '' : 'io');
     Z.ctx = ctx; Z.aperta = B; /* la board aperta, a disposizione delle prove */
@@ -646,6 +646,11 @@
     let eraOffline = N.Sync.offline;
     const suSync = () => { if (eraOffline === N.Sync.offline) return; eraOffline = N.Sync.offline; if (!N.Sync.offline && !chiuso) { B.svuota(); if (!B.coda.length) ricarica(); } };
     N.Sync.on(suSync);
+    /* l'ospite che torna sulla scheda rilegge la board: recupera ciò che è cambiato mentre non guardava, anche se il tempo reale
+       nel frattempo è caduto, e si accorge se il link non vale più */
+    let ultimoRitorno = 0;
+    const suRitorno = () => { if (chiuso || document.visibilityState !== 'visible' || N.Sync.offline || Date.now() - ultimoRitorno < 5000) return; ultimoRitorno = Date.now(); ricarica(); };
+    if (osp) document.addEventListener('visibilitychange', suRitorno);
     let larghezza = innerWidth;
     const suRidim = U.debounce(() => { if (chiuso || innerWidth === larghezza) return; larghezza = innerWidth; UI.chiudiPop(); barra(); disegnaCorpo(); }, 200);
     addEventListener('resize', suRidim);
@@ -654,7 +659,7 @@
     if (daAprire && B.dati.elementi[daAprire]) { const e0 = B.dati.elementi[daAprire]; if (e0.padre) { V.aperti[e0.padre] = true; disegnaCorpo(); } apri(daAprire); }
     if (B.coda.length) B.svuota();
     return {
-      chiudi() { chiuso = true; clearTimeout(attesa); UI.chiudiPop(); stacca(); removeEventListener('resize', suRidim); N.Sync.asc = N.Sync.asc.filter((f) => f !== suSync); Z.dettaglio.chiudi(true); N.Sync.imposta({ attesa: 0 }); }
+      chiudi() { chiuso = true; clearTimeout(attesa); UI.chiudiPop(); stacca(); removeEventListener('resize', suRidim); document.removeEventListener('visibilitychange', suRitorno); N.Sync.asc = N.Sync.asc.filter((f) => f !== suSync); Z.dettaglio.chiudi(true); N.Sync.imposta({ attesa: 0 }); }
     };
   };
 })(window.N = window.N || {});

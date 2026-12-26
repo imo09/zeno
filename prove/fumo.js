@@ -679,7 +679,7 @@ const vero = (c, m) => { if (!c) throw new Error(m); };
     await p.goto(URL + '#/p/mie'); await p.waitForSelector('.acard [name=email]'); uguali(await p.locator('.mrow, .zb').count(), 0, 'fuori dalla board');
     await c2.close();
   });
-  await prova('ospite: allegati leggibili dal dettaglio; le modifiche degli altri arrivano mentre guarda, commenti compresi ma senza mostrarli; lettura spenta: la board si chiude con un messaggio chiaro', async () => {
+  await prova('ospite: allegati leggibili dal dettaglio; le modifiche degli altri arrivano mentre guarda e al ritorno sulla scheda, i commenti mai; lettura spenta: la board si chiude con un messaggio chiaro', async () => {
     const c2 = await nuovoCtx(), a = await entra(c2, 'Admin');
     await a.evaluate(async () => { const f = await N.D.file.carica('z-trasloco', 'data:text/plain;base64,' + btoa('preventivo di prova'), 'preventivo.txt', 'text/plain'); await N.D.zeno.applica('z-trasloco', [{ t: 'crea', tab: 'allegati', dati: { id: f.id, elemento: 'e1', nome: 'preventivo.txt', tipo: f.tipo, dimensione: f.dimensione, file: f.id } }]); });
     const p = await ospite(c2, a); await p.locator('.zt tr[data-el="e1"] [data-c="apri"]').click({ force: true }); await p.waitForSelector('.zdet.aperto');
@@ -690,6 +690,10 @@ const vero = (c, m) => { if (!c) throw new Error(m); };
     await p.waitForFunction(() => document.querySelector('.zt tr[data-el="e1"] .ntx').textContent === 'Preventivi, scelta fatta' && /In corso/.test(document.querySelector('td.zc[data-el="e7"][data-col="c-st"]').textContent) && document.querySelector('.zdet .dnome').value === 'Preventivi, scelta fatta', null, { timeout: 8000 });
     uguali(await p.evaluate(() => [Object.keys(N.Z.aperta.dati.commenti).length, document.querySelectorAll('.bolla, .zdet .com').length, /Solo per chi/.test(document.documentElement.innerHTML)].join()), '0,0,false', 'il commento non arriva');
     await a.evaluate(() => N.D.documenti.rinomina('z-trasloco', 'Trasloco di gennaio')); await p.waitForFunction(() => document.querySelector('.ztit').textContent === 'Trasloco di gennaio', null, { timeout: 8000 });
+    /* senza tempo reale (qui: avvisi non ascoltati) l'ospite recupera quando torna sulla scheda */
+    await p.evaluate(() => { N.Sync.offline = true; }); await a.evaluate(() => N.D.zeno.applica('z-trasloco', [{ t: 'agg', tab: 'elementi', id: 'e2', dati: { nome: 'Cambiato mentre l\'ospite non guardava' } }])); await p.waitForTimeout(500);
+    uguali(await p.locator('.zt tr[data-el="e2"] .ntx').innerText(), 'Disdetta contratto luce e gas', 'non ancora arrivata'); await p.evaluate(() => { N.Sync.offline = false; document.dispatchEvent(new Event('visibilitychange')); });
+    await p.waitForFunction(() => document.querySelector('.zt tr[data-el="e2"] .ntx').textContent === 'Cambiato mentre l\'ospite non guardava', null, { timeout: 8000 });
     /* l'Admin spegne la lettura mentre l'ospite ha il dettaglio e un menu aperti */
     await p.locator('.ztool [data-c="ordina"]').click(); await p.waitForSelector('.pop'); await a.evaluate(() => N.D.condivisione.lettura('z-trasloco', false));
     await p.waitForSelector('.acard .apasso', { timeout: 8000 }); const t = await p.locator('.acard').innerText(); vero(/Questo link non vale più/.test(t) && /la lettura con il link è stata spenta/.test(t), 'messaggio chiaro: ' + t.replace(/\s+/g, ' ').slice(0, 120));
