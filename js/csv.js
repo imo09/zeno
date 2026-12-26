@@ -7,10 +7,10 @@
   const U = N.U, UI = N.UI, esc = U.esc;
   const Z = N.Z = N.Z || {};
 
-  /* Excel legge come formula un testo che comincia con = + - @: uno spazio davanti lo lascia testo (in lettura si toglie) */
+  /* Excel legge come formula un testo che comincia con = + - @: uno spazio davanti lo lascia testo (in lettura si toglie).
+     Vale anche per l'intestazione: i nomi delle colonne li scrivono le persone */
   const TESTUALI = ['testo', 'link', 'stato', 'dropdown', 'persona'];
-  const sicuro = (s) => /^[=+\-@]/.test(String(s == null ? '' : s)) ? ' ' + s : s;
-  const pulito = (s) => String(s == null ? '' : s).replace(/^ (?=[=+\-@])/, '');
+  const sicuro = U.csvSicuro, pulito = U.csvPulito;
   /* Excel salva "CSV (delimitato dal separatore di elenco)" in Windows-1252: se il file non è UTF-8 valido si legge così */
   const leggiCsv = async (f) => { const buf = await f.arrayBuffer(); try { return new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch (e) { return new TextDecoder('windows-1252').decode(buf); } };
 
@@ -18,7 +18,7 @@
     leggiFile: leggiCsv,
     righe(B, ctx, visibili, scelti) {
       const cols = B.colonne();
-      const out = [['Gruppo', 'Nome', 'Elemento padre'].concat(cols.map((c) => c.nome), ['Descrizione'])];
+      const out = [['Gruppo', 'Nome', 'Elemento padre'].concat(cols.map((c) => sicuro(c.nome)), ['Descrizione'])];
       const riga = (g, e, padre) => out.push([sicuro(g.nome), sicuro(e.nome), padre ? sicuro(padre.nome) : ''].concat(cols.map((c) => { const v = Z.T[c.tipo].csv(B.valore(e.id, c), c, ctx); return TESTUALI.includes(c.tipo) ? sicuro(v) : v; }), [sicuro(e.descrizione || '')]));
       B.gruppi().forEach((g) => (visibili ? visibili(g.id) : B.elementi(g.id)).forEach((e) => {
         const figli = B.figli(e.id);

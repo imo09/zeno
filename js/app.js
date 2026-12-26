@@ -198,6 +198,13 @@
       await D.zeno.applica(d.id, scheletro((e1, cp) => [{ t: 'cella', el: e1, col: cp, v: [N.Shell.utente.id] }]));
     },
     apri: (doc, el, shell) => Z.apriBoard(doc, el, shell),
+    /* con il server, all'uscita e quando la sessione non c'è più: via dal dispositivo ricerca e filtri di ogni board, e le code rimaste
+       vuote. Una coda che ha ancora scritture da mandare resta nella scheda: partono quando la stessa persona rientra */
+    pulisci: () => {
+      const chiavi = (st) => { const l = []; for (let i = 0; i < st.length; i++) l.push(st.key(i)); return l; };
+      try { chiavi(localStorage).forEach((k) => { if (k.indexOf('zeno:v:') === 0) localStorage.removeItem(k); }); } catch (e) { /* */ }
+      try { chiavi(sessionStorage).forEach((k) => { if (k.indexOf('zcoda:') !== 0) return; let c = null; try { c = JSON.parse(sessionStorage.getItem(k)); } catch (e) { c = null; } if (!Array.isArray(c) || !c.length) sessionStorage.removeItem(k); }); } catch (e) { /* */ }
+    },
     pagine: { mie: { disegna: mie } },
     esportaContenuto: esporta, importaContenuto: importa
   });
