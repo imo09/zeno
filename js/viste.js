@@ -1,6 +1,9 @@
 /* zeno - vista della board, sul modello di monday (0.3): intestazione con avanzamento, schede delle viste,
    barra strumenti, Tabella con gruppi, sotto-elementi e riepiloghi, Kanban, Calendario, selezione multipla,
-   editor delle celle, filtri, colonne nascoste e viste salvate (punti 173-178, 190) */
+   editor delle celle, filtri, colonne nascoste e viste salvate (punti 173-178, 190).
+   Ogni comando compare solo a chi può usarlo (N.Shell.permessi): Admin ed Editor modificano; il Lettore commenta, esporta e
+   salva le sue viste; chi legge con un link (ospite) passa tra le viste, cerca, filtra, ordina e apre il dettaglio, e basta:
+   niente commenti, log, esportazione, viste salvate, selezione, e nessuna spiegazione di comandi che non ha */
 (function (N) {
   'use strict';
   const U = N.U, UI = N.UI, D = N.D, esc = U.esc, ico = UI.ico;
@@ -9,22 +12,35 @@
   const telefono = () => matchMedia('(max-width: 720px)').matches;
   const LARG = { testo: 180, stato: 132, persona: 120, timeline: 168, data: 118, valutazione: 120, avanzamento: 140, numero: 120, dropdown: 170, checkbox: 92, link: 160 };
   const GIORNI = ['lun', 'mar', 'mer', 'gio', 'ven', 'sab', 'dom'];
-  const I = (id) => (N.Aiuto ? N.Aiuto.i(id) : '');
   const giorni = (a, b) => Math.round((new Date(b + 'T12:00:00') - new Date(a + 'T12:00:00')) / 86400000);
 
   Z.apriBoard = async function (doc, root, shell) {
+    const P = shell.permessi(doc), osp = P.ospite, ed = P.modifica;
+    const I = (id) => (N.Aiuto && !osp ? N.Aiuto.i(id) : '');
     const B = await new Z.Board(doc, shell.utente).carica();
-    let membri = await D.condivisione.membri(doc.id);
+    /* le persone della board. L'ospite non può chiedere l'elenco dei collaboratori: ha i profili che il server gli dà
+       (nomi e immagini, mai le email), con il titolare per primo */
+    const daProfili = (pp) => Object.keys(pp || {}).filter((id) => pp[id] && typeof pp[id] === 'object').map((id) => ({ utente: id, nome: shell.nome(id) })).sort((a, b) => (b.utente === doc.proprietario) - (a.utente === doc.proprietario) || a.nome.localeCompare(b.nome, 'it'));
+    const leggiMembri = async () => {
+      if (!osp) return D.condivisione.membri(doc.id);
+      let pp = null; try { pp = await D.profilo.leggi(); } catch (e) { /* restano i profili già noti */ }
+      if (!pp || typeof pp !== 'object' || !Object.keys(pp).length) return daProfili(shell.persone);
+      Object.keys(pp).forEach((id) => { if (pp[id] && typeof pp[id] === 'object') shell.persone[id] = pp[id]; });
+      return daProfili(pp);
+    };
+    let membri = osp ? daProfili(shell.persone) : await leggiMembri();
     let info = doc;
     const chiaveV = 'zeno:v:' + doc.id;
     let V = { tipo: 'tabella', filtri: [], ordine: null, cerca: '', kanbanCol: null, calCol: null, mese: null, tlCol: null, tlScala: 'giorni', vistaId: null, chiusi: {}, aperti: {}, nascoste: [], persone: [], ritardo: false };
-    try { V = Object.assign(V, JSON.parse(localStorage.getItem(chiaveV) || '{}')); } catch (e) { /* */ }
-    let viste = await D.zeno.viste(doc.id);
+    /* l'ospite parte sempre dalla vista predefinita: filtri e ordine valgono finché guarda, e sul dispositivo non resta nulla */
+    if (!osp) { try { V = Object.assign(V, JSON.parse(localStorage.getItem(chiaveV) || '{}')); } catch (e) { /* */ } }
+    let viste = osp ? [] : await D.zeno.viste(doc.id);
     let sel = null, attesa = null, chiuso = false, scorriOggi = V.tipo === 'timeline';
     const selez = new Set();
-    const ed = B.puoModificare;
-    const salvaV = () => { try { localStorage.setItem(chiaveV, JSON.stringify(V)); } catch (e) { /* */ } };
-    const ctx = { nome: (id) => shell.nome(id), profilo: (id) => shell.profiloDi(id), io: () => shell.utente.id, membri: () => membri.filter((m) => m.utente), puoModificare: ed };
+    const salvaV = () => { if (osp) return; try { localStorage.setItem(chiaveV, JSON.stringify(V)); } catch (e) { /* */ } };
+    const ctx = { nome: (id) => shell.nome(id), profilo: (id) => shell.profiloDi(id), io: () => (shell.utente ? shell.utente.id : null), membri: () => membri.filter((m) => m.utente), puoModificare: ed, permessi: P };
+    /* nei filtri per persona "Me" vale solo per chi ha un conto */
+    const primaPersona = () => (osp ? (ctx.membri()[0] || {}).utente || '' : 'io');
     Z.ctx = ctx; Z.aperta = B; /* la board aperta, a disposizione delle prove */
 
     root.innerHTML = '<div class="zb"><header class="zhead" id="zhead"></header><nav class="ztabs" id="ztabs"></nav><div class="ztool" id="ztool"></div><div class="zfiltri" id="zfiltri"></div><div class="zcorpo" id="zcorpo"></div><div class="zmassa" id="zmassa"></div></div>';
@@ -59,6 +75,10 @@
       return l;
     }
     const ncomm = (e) => Object.values(B.dati.commenti).filter((x) => x.elemento === e.id && !x.eliminato).length;
+    /* la selezione multipla serve a chi può farci qualcosa (modificare o esportare); il fumetto dei commenti a chi li vede */
+    const selezione = ed || P.esporta;
+    const casella = (id) => (selezione ? '<input type="checkbox" data-sel="' + esc(id) + '"' + (selez.has(id) ? ' checked' : '') + ' aria-label="Seleziona">' : '');
+    const bolla = (e) => { if (osp) return ''; const nc = ncomm(e); return '<button class="bolla' + (nc ? ' ha' : '') + '" data-c="commenti" title="Commenti">' + ico('chat') + (nc ? '<small>' + nc + '</small>' : '') + '</button>'; };
     const tv = (v, c) => { if (!c) return v == null || v === '' ? 'vuoto' : String(v); const s = T()[c.tipo].csv(v, c, ctx); return s === '' ? 'vuoto' : s; };
 
     /* ---------- intestazione: titolo, descrizione, avanzamento, membri ---------- */
@@ -68,7 +88,8 @@
         '<p class="zdesc' + (info.descrizione ? '' : ' vuota') + (ed ? ' ed' : '') + '" data-c="desc">' + esc(info.descrizione || (ed ? 'Aggiungi una descrizione della board' : '')) + '</p></div>' +
         '<div class="zh-r">' + (rit || V.ritardo ? '<button class="zrit' + (V.ritardo ? ' on' : '') + '" data-c="ritardo" aria-pressed="' + !!V.ritardo + '" title="' + (V.ritardo ? 'Mostra di nuovo tutti gli elementi' : 'Mostra solo gli elementi in ritardo') + '">' + ico('alert') + '<b>' + rit + '</b><span class="solo-l">in ritardo</span></button>' + I('ritardi') : '') + '<div class="zprog" title="Avanzamento della board: media degli elementi; è il valore che Meridian leggerà"><span class="anello" style="--p:' + av.percentuale + '"><b>' + av.percentuale + '%</b></span><span class="zpt"><b>Avanzamento ' + I('avanzamento') + '</b><small>' + av.completati + ' di ' + av.totali + ' completati</small></span></div>' +
         '<span class="zmem" title="' + esc(mem.map((m) => m.nome).join(', ')) + '">' + mem.slice(0, 4).map((m) => UI.avatar(ctx.profilo(m.utente), 28)).join('') + (mem.length > 4 ? '<span class="chip">+' + (mem.length - 4) + '</span>' : '') + '</span>' +
-        '<span class="chip ruolo r-' + esc(doc.ruolo) + '">' + UI.ruolo(doc.ruolo) + '</span><button class="btn sm" data-c="attivita" title="Log attività: chi ha cambiato cosa" aria-label="Log attività">' + ico('clock') + '<span class="solo-l">Log attività</span></button>' + I('log') + '</div>';
+        /* chi legge con un link ha già "Sola lettura" nella barra in alto, e non ha il log */
+        (osp ? '' : '<span class="chip ruolo r-' + esc(doc.ruolo) + (doc.titolare ? ' tit' : '') + '">' + esc(UI.ruolo(doc.ruolo)) + (doc.titolare ? ', titolare' : '') + '</span>' + I('ruoliboard') + '<button class="btn sm" data-c="attivita" title="Log attività: chi ha cambiato cosa" aria-label="Log attività">' + ico('clock') + '<span class="solo-l">Log attività</span></button>' + I('log')) + '</div>';
     }
 
     /* ---------- schede delle viste e barra strumenti ---------- */
@@ -76,7 +97,7 @@
       const t = (k, i, n) => '<button class="zt-tab' + (!V.vistaId && V.tipo === k ? ' on' : '') + '" data-c="' + k + '">' + ico(i) + '<span>' + n + '</span></button>';
       U.$('#ztabs', root).innerHTML = t('tabella', 'table', 'Tabella principale') + t('kanban', 'kanban', 'Kanban') + t('calendario', 'cal', 'Calendario') + t('timeline', 'timeline', 'Timeline') +
         viste.map((v) => '<button class="zt-tab' + (V.vistaId === v.id ? ' on' : '') + '" data-vista="' + esc(v.id) + '">' + ico(v.tipo === 'kanban' ? 'kanban' : v.tipo === 'calendario' ? 'cal' : v.tipo === 'timeline' ? 'timeline' : 'table') + '<span>' + esc(v.nome) + '</span>' + (V.vistaId === v.id ? '<span class="vx" data-delvista="' + esc(v.id) + '" title="Elimina vista">' + ico('x') + '</span>' : '') + '</button>').join('') +
-        '<button class="zt-tab piu" data-c="salvavista" title="Salva la vista attuale con un nome">' + ico('plus') + '</button><span class="ztab-i">' + I('viste') + '</span>';
+        (osp ? '' : '<button class="zt-tab piu" data-c="salvavista" title="Salva la vista attuale con un nome">' + ico('plus') + '</button><span class="ztab-i">' + I('viste') + '</span>');
     }
     function barra() {
       const nf = V.filtri.length, np = V.persone.length, nn = V.nascoste.length;
@@ -90,7 +111,7 @@
         (V.tipo === 'kanban' && B.colonne().some((c) => c.tipo === 'stato') ? sc(B.colonne().filter((c) => c.tipo === 'stato'), statoCol(), 'zkcol') : '') +
         (V.tipo === 'calendario' && calCol() ? sc(B.colonne().filter((c) => c.tipo === 'data' || c.tipo === 'timeline'), calCol(), 'zccol') : '') +
         (V.tipo === 'timeline' && tlCol() ? sc(B.colonne().filter((c) => c.tipo === 'timeline' || c.tipo === 'data'), tlCol(), 'ztcol') + '<select class="sm" id="ztscala" title="Scala"><option value="giorni"' + (V.tlScala !== 'mesi' ? ' selected' : '') + '>Giorni</option><option value="mesi"' + (V.tlScala === 'mesi' ? ' selected' : '') + '>Mesi</option></select>' : '') +
-        I('strumenti') + '<span class="sp"></span><button class="ib0" data-pop data-c="menu" aria-label="Altre azioni">' + ico('menu') + '</button>';
+        I('strumenti') + '<span class="sp"></span>' + (osp ? '' : '<button class="ib0" data-pop data-c="menu" aria-label="Altre azioni">' + ico('menu') + '</button>');
       U.$('#zfiltri', root).innerHTML = (V.ritardo ? '<span class="fchip"><b>In ritardo</b><button class="ib0" data-noritardo aria-label="Togli il filtro in ritardo">' + ico('x') + '</button></span>' : '') + (np ? '<span class="fchip">Owner: <b>' + esc(V.persone.map((p) => ctx.nome(p).split(' ')[0]).join(', ')) + '</b><button class="ib0" data-nopers aria-label="Togli">' + ico('x') + '</button></span>' : '') +
         V.filtri.map((f, i) => { const c = colPer(f.col); if (!c) return ''; const op = (Z.OPERATORI[c.tipo].find((o) => o[0] === f.op) || [])[1]; return '<span class="fchip">' + esc(c.nome) + ' ' + esc(op || '') + ' <b>' + esc(valoreFiltro(f, c)) + '</b><button class="ib0" data-delf="' + i + '" aria-label="Togli filtro">' + ico('x') + '</button></span>'; }).join('') +
         (nf + np + (V.ritardo ? 1 : 0) > 1 ? '<button class="btn sm link" data-c="nofiltri">Togli tutti</button>' : '');
@@ -127,15 +148,15 @@
       return '<td class="zc t-' + esc(c.tipo) + (B.cambiate.has(k) ? ' flash' : '') + (mod ? ' ed' : '') + '" data-el="' + esc(e.id) + '" data-col="' + esc(c.id) + '">' + t.mostra(B.valore(e.id, c), c, ctx, B.fatto(e.id)) + '</td>';
     };
     function riga(e, cols) {
-      const f = B.figli(e.id), nc = ncomm(e), aperto = apertoPer(e, f), trasc = ed && !V.ordine;
-      return '<tr data-el="' + esc(e.id) + '" class="' + (selez.has(e.id) ? 'scelta ' : '') + (sel === e.id ? 'sel' : '') + '"' + (trasc ? ' draggable="true"' : '') + '><td class="zsel"><input type="checkbox" data-sel="' + esc(e.id) + '"' + (selez.has(e.id) ? ' checked' : '') + ' aria-label="Seleziona"></td>' +
-        '<td class="zn"><span class="maniglia">' + (trasc ? ico('drag') : '') + '</span><button class="esp' + (f.length ? ' ha' : '') + '" data-c="espandi" title="' + (f.length ? f.length + ' sotto-elementi' : 'Aggiungi sotto-elementi') + '">' + ico(aperto ? 'chevd' : 'chev') + '</button>' +
+      const f = B.figli(e.id), aperto = apertoPer(e, f), trasc = ed && !V.ordine;
+      return '<tr data-el="' + esc(e.id) + '" class="' + (selez.has(e.id) ? 'scelta ' : '') + (sel === e.id ? 'sel' : '') + '"' + (trasc ? ' draggable="true"' : '') + '><td class="zsel">' + casella(e.id) + '</td>' +
+        '<td class="zn"><span class="maniglia">' + (trasc ? ico('drag') : '') + '</span>' + (f.length || ed ? '<button class="esp' + (f.length ? ' ha' : '') + '" data-c="espandi" title="' + (f.length ? f.length + ' sotto-elementi' : 'Aggiungi sotto-elementi') + '">' + ico(aperto ? 'chevd' : 'chev') + '</button>' : '<span class="esp" aria-hidden="true"></span>') +
         '<span class="ntx' + (ed ? ' ed' : '') + '" data-c="nome">' + esc(e.nome || 'Senza nome') + '</span>' + (f.length ? '<button class="nsub" data-c="espandi" title="Sotto-elementi">' + f.length + '</button>' : '') +
-        '<button class="apri" data-c="apri">Apri</button><button class="bolla' + (nc ? ' ha' : '') + '" data-c="commenti" title="Commenti">' + ico('chat') + (nc ? '<small>' + nc + '</small>' : '') + '</button></td>' +
+        '<button class="apri" data-c="apri">Apri</button>' + bolla(e) + '</td>' +
         cols.map((c) => cellaHtml(e, c)).join('') + '<td></td></tr>' + (aperto ? sottoRighe(e, f, cols) : '');
     }
     function sottoRighe(e, f, cols) {
-      return f.map((s) => { const nc = ncomm(s); return '<tr class="sub' + (selez.has(s.id) ? ' scelta' : '') + (sel === s.id ? ' sel' : '') + '" data-el="' + esc(s.id) + '"><td class="zsel"><input type="checkbox" data-sel="' + esc(s.id) + '"' + (selez.has(s.id) ? ' checked' : '') + ' aria-label="Seleziona"></td><td class="zn"><span class="ind"></span><span class="ntx' + (ed ? ' ed' : '') + '" data-c="nome">' + esc(s.nome || 'Senza nome') + '</span><button class="apri" data-c="apri">Apri</button><button class="bolla' + (nc ? ' ha' : '') + '" data-c="commenti" title="Commenti">' + ico('chat') + (nc ? '<small>' + nc + '</small>' : '') + '</button></td>' + cols.map((c) => cellaHtml(s, c)).join('') + '<td></td></tr>'; }).join('') +
+      return f.map((s) => '<tr class="sub' + (selez.has(s.id) ? ' scelta' : '') + (sel === s.id ? ' sel' : '') + '" data-el="' + esc(s.id) + '"><td class="zsel">' + casella(s.id) + '</td><td class="zn"><span class="ind"></span><span class="ntx' + (ed ? ' ed' : '') + '" data-c="nome">' + esc(s.nome || 'Senza nome') + '</span><button class="apri" data-c="apri">Apri</button>' + bolla(s) + '</td>' + cols.map((c) => cellaHtml(s, c)).join('') + '<td></td></tr>').join('') +
         (ed ? '<tr class="subadd"><td></td><td colspan="' + (cols.length + 2) + '"><input data-addsub="' + esc(e.id) + '" placeholder="+ Aggiungi sotto-elemento"></td></tr>' : (f.length ? '' : '<tr class="subadd"><td></td><td colspan="' + (cols.length + 2) + '" class="muted small">Nessun sotto-elemento</td></tr>'));
     }
     const nessuno = () => '<div class="vuoto">Nessun elemento corrisponde a ricerca e filtri. <button class="btn sm" data-c="notutto">Togli ricerca e filtri</button></div>';
@@ -153,7 +174,7 @@
         return '<section class="zg" data-g="' + esc(g.id) + '" style="--gc:' + Z.colore(g.colore) + '"><div class="zgh"><button class="ib0 gchev" data-c="chiudi" aria-label="Apri o chiudi gruppo">' + ico(chiusoG ? 'chev' : 'chevd') + '</button><b class="gnome' + (ed ? ' ed' : '') + '" data-c="gnome">' + esc(g.nome) + '</b>' +
           '<span class="gmeta">' + els.length + (els.length === 1 ? ' elemento' : ' elementi') + '</span><span class="gav" title="Avanzamento del gruppo">' + Z.barra(av.percentuale) + '<small>' + av.completati + ' di ' + av.totali + ' completati</small></span>' + (gi === 0 ? I('gruppi') : '') + (ed ? '<button class="ib0" data-pop data-c="gmenu" aria-label="Azioni gruppo">' + ico('menu') + '</button>' : '') + '</div>' +
           (chiusoG ? '' : '<div class="ztw"><table class="zt" style="width:' + tot + 'px"><colgroup><col style="width:36px"><col style="width:340px">' + largh.map((w) => '<col style="width:' + w + 'px">').join('') + '<col style="width:44px"></colgroup>' +
-          '<thead><tr><th class="zsel"><input type="checkbox" data-selg="' + esc(g.id) + '"' + (tuttiSel ? ' checked' : '') + ' aria-label="Seleziona tutto il gruppo"></th><th class="zhn">Elemento' + (gi === 0 ? I('colonne') : '') + '</th>' + cols.map((c) => '<th data-hcol="' + esc(c.id) + '" data-pop' + (c.descrizione ? ' title="' + esc(c.descrizione) + '"' : '') + '><span class="hico">' + ico(T()[c.tipo].ico) + '</span>' + esc(c.nome) + (c.descrizione ? ico('info', 'hinfo') : '') + (V.ordine && V.ordine.col === c.id ? ico(V.ordine.dir > 0 ? 'down' : 'up', 'ord') : '') + '</th>').join('') + '<th>' + (ed ? '<button class="ib0" data-pop data-c="addcol" aria-label="Aggiungi colonna">' + ico('plus') + '</button>' : '') + '</th></tr></thead><tbody>' +
+          '<thead><tr><th class="zsel">' + (selezione ? '<input type="checkbox" data-selg="' + esc(g.id) + '"' + (tuttiSel ? ' checked' : '') + ' aria-label="Seleziona tutto il gruppo">' : '') + '</th><th class="zhn">Elemento' + (gi === 0 ? I('colonne') : '') + '</th>' + cols.map((c) => '<th data-hcol="' + esc(c.id) + '" data-pop' + (c.descrizione ? ' title="' + esc(c.descrizione) + '"' : '') + '><span class="hico">' + ico(T()[c.tipo].ico) + '</span>' + esc(c.nome) + (c.descrizione ? ico('info', 'hinfo') : '') + (V.ordine && V.ordine.col === c.id ? ico(V.ordine.dir > 0 ? 'down' : 'up', 'ord') : '') + '</th>').join('') + '<th>' + (ed ? '<button class="ib0" data-pop data-c="addcol" aria-label="Aggiungi colonna">' + ico('plus') + '</button>' : '') + '</th></tr></thead><tbody>' +
           els.map((e) => riga(e, cols)).join('') +
           (ed ? '<tr class="zadd"><td></td><td colspan="' + (cols.length + 2) + '"><input data-addel="' + esc(g.id) + '" placeholder="+ Aggiungi elemento"></td></tr>' : (els.length ? '' : '<tr class="zadd"><td></td><td colspan="' + (cols.length + 2) + '" class="muted small znes">Nessun elemento in questo gruppo</td></tr>')) +
           '</tbody>' + (els.length ? '<tfoot><tr class="zpiede"><td></td><td></td>' + cols.map((c) => '<td class="p-' + esc(c.tipo) + '">' + (T()[c.tipo].piede ? T()[c.tipo].piede(els.map((e) => B.valore(e.id, c)), c, ctx) : '') + '</td>').join('') + '<td></td></tr></tfoot>' : '') + '</table></div>') + '</section>';
@@ -252,11 +273,12 @@
       el.classList.add('on');
       el.innerHTML = '<span class="mn"><b>' + selez.size + '</b> ' + (selez.size === 1 ? 'selezionato' : 'selezionati') + '</span>' +
         (ed ? '<button class="mb" data-pop data-m="stato">' + ico('check') + 'Stato</button><button class="mb" data-pop data-m="persona">' + ico('user') + 'Owner</button><button class="mb" data-pop data-m="sposta">' + ico('chev') + 'Sposta</button><button class="mb" data-m="duplica">' + ico('copy') + 'Duplica</button><button class="mb rosso" data-m="elimina">' + ico('trash') + 'Elimina</button>' : '') +
-        '<button class="mb" data-m="csv">' + ico('down') + 'CSV</button>' + I('selezione') + '<button class="ib0" data-m="via" aria-label="Annulla la selezione">' + ico('x') + '</button>';
+        (P.esporta ? '<button class="mb" data-m="csv">' + ico('down') + 'CSV</button>' : '') + I('selezione') + '<button class="ib0" data-m="via" aria-label="Annulla la selezione">' + ico('x') + '</button>';
     }
     function azioneMassa(b) {
       const ids = Array.from(selez), k = b.dataset.m;
       if (k === 'via') { selez.clear(); return disegnaCorpo(); }
+      if (k === 'csv' ? !P.esporta : !ed) return;
       if (k === 'stato') { const st = statoCol(); if (!st) return UI.toast('Nessuna colonna Stato'); return UI.menu(b, (st.opzioni || []).map((o) => ({ testo: o.nome, fai: () => { B.invia(ids.map((id) => ({ t: 'cella', el: id, col: st.id, v: o.id }))); } })).concat(['-', { testo: 'Nessuno', fai: () => B.invia(ids.map((id) => ({ t: 'cella', el: id, col: st.id, v: null }))) }]), { destra: false }); }
       if (k === 'persona') {
         const pc = B.colonne().find((c) => c.tipo === 'persona'); if (!pc) return UI.toast('Nessuna colonna Owner');
@@ -407,13 +429,13 @@
     function menuAddCol(b) { UI.menu(b, Z.TIPI.map((t) => ({ testo: T()[t].nome, ico: T()[t].ico, fai: () => nuovaColonna(t) }))); }
 
     /* filtri, persone, colonne nascoste, ordinamenti */
-    function aggiungiFiltro(c) { const op = Z.OPERATORI[c.tipo][0][0]; V.filtri.push({ col: c.id, op, val: c.tipo === 'stato' || c.tipo === 'dropdown' ? ((c.opzioni || [])[0] || {}).id : c.tipo === 'persona' ? 'io' : c.tipo === 'data' ? U.oggi() : '' }); V.vistaId = null; salvaV(); disegna(); }
+    function aggiungiFiltro(c) { const op = Z.OPERATORI[c.tipo][0][0]; V.filtri.push({ col: c.id, op, val: c.tipo === 'stato' || c.tipo === 'dropdown' ? ((c.opzioni || [])[0] || {}).id : c.tipo === 'persona' ? primaPersona() : c.tipo === 'data' ? U.oggi() : '' }); V.vistaId = null; salvaV(); disegna(); }
     function popFiltri(b) {
       const cols = B.colonne();
       const valIn = (f, c, i) => {
         if (Z.SENZA_VALORE.includes(f.op)) return '';
         if (c.tipo === 'stato' || c.tipo === 'dropdown') return '<select data-fv="' + i + '">' + (c.opzioni || []).map((o) => '<option value="' + esc(o.id) + '"' + (o.id === f.val ? ' selected' : '') + '>' + esc(o.nome) + '</option>').join('') + '</select>';
-        if (c.tipo === 'persona') return '<select data-fv="' + i + '"><option value="io">Me</option>' + ctx.membri().map((m) => '<option value="' + esc(m.utente) + '"' + (m.utente === f.val ? ' selected' : '') + '>' + esc(m.nome) + '</option>').join('') + '</select>';
+        if (c.tipo === 'persona') return '<select data-fv="' + i + '">' + (osp ? '' : '<option value="io">Me</option>') + ctx.membri().map((m) => '<option value="' + esc(m.utente) + '"' + (m.utente === f.val ? ' selected' : '') + '>' + esc(m.nome) + '</option>').join('') + '</select>';
         if (c.tipo === 'data') return '<input type="date" data-fv="' + i + '" value="' + esc(f.val || '') + '">';
         return '<input data-fv="' + i + '" value="' + esc(f.val || '') + '" placeholder="valore">';
       };
@@ -423,7 +445,7 @@
       const rifai = () => { p.innerHTML = html(); salvaV(); barra(); disegnaCorpo(); };
       p.addEventListener('change', (e) => {
         const t = e.target, d = t.dataset;
-        if (d.fc !== undefined) { const c = colPer(t.value); V.filtri[+d.fc] = { col: c.id, op: Z.OPERATORI[c.tipo][0][0], val: c.tipo === 'stato' || c.tipo === 'dropdown' ? ((c.opzioni || [])[0] || {}).id : c.tipo === 'persona' ? 'io' : '' }; }
+        if (d.fc !== undefined) { const c = colPer(t.value); V.filtri[+d.fc] = { col: c.id, op: Z.OPERATORI[c.tipo][0][0], val: c.tipo === 'stato' || c.tipo === 'dropdown' ? ((c.opzioni || [])[0] || {}).id : c.tipo === 'persona' ? primaPersona() : '' }; }
         if (d.fo !== undefined) V.filtri[+d.fo].op = t.value;
         if (d.fv !== undefined) V.filtri[+d.fv].val = t.value;
         V.vistaId = null; rifai();
@@ -454,6 +476,7 @@
         .concat(B.colonne().map((c) => ({ testo: c.nome + (o.col === c.id ? (o.dir > 0 ? ' (crescente)' : ' (decrescente)') : ''), attiva: o.col === c.id, fai: () => { V.ordine = { col: c.id, dir: o.col === c.id ? -o.dir : 1 }; V.vistaId = null; salvaV(); disegna(); } }))));
     }
     async function salvaVista() {
+      if (osp) return;
       const n = await UI.chiedi('Salva vista', '', 'Nome della vista (filtri, ordine e colonne attuali)'); if (!n || !n.trim()) return;
       const v = { id: U.uid(), board: doc.id, nome: n.trim(), tipo: V.tipo, filtri: U.clone(V.filtri), ordine: V.ordine, kanbanCol: V.kanbanCol, calCol: V.calCol, tlCol: V.tlCol, tlScala: V.tlScala, cerca: V.cerca, nascoste: V.nascoste.slice(), persone: V.persone.slice(), ritardo: !!V.ritardo };
       await D.zeno.salvaVista(v); viste = await D.zeno.viste(doc.id); V.vistaId = v.id; salvaV(); schede(); UI.toast('Vista salvata');
@@ -461,14 +484,15 @@
     function menuBoard(b) {
       const voci = [];
       if (ed) voci.push({ testo: 'Aggiungi gruppo', ico: 'plus', fai: aggiungiGruppo }, { testo: 'Aggiungi colonna', ico: 'plus', fai: () => menuAddCol(b) });
-      voci.push('-', { testo: 'Esporta CSV (vista corrente)', ico: 'down', fai: () => Z.csv.esporta(B, ctx, doc, visibili) }, { testo: 'Esporta CSV (tutta la board)', ico: 'down', fai: () => Z.csv.esporta(B, ctx, doc, null) },
+      if (P.esporta) voci.push('-', { testo: 'Esporta CSV (vista corrente)', ico: 'down', fai: () => Z.csv.esporta(B, ctx, doc, visibili) }, { testo: 'Esporta CSV (tutta la board)', ico: 'down', fai: () => Z.csv.esporta(B, ctx, doc, null) },
         { testo: 'Scadenze nel calendario (.ics)', ico: 'cal', fai: () => Z.ics.esporta(Z.ics.dellaBoard(B, ctx, doc, visibili), doc.titolo) });
       if (ed) voci.push({ testo: 'Importa CSV', ico: 'up', fai: () => Z.csv.importa(B, ctx) }, '-', { testo: 'Cestino della board', ico: 'trash', fai: cestino });
       if (B.nonInviate.length) voci.push({ testo: 'Modifiche non inviate (' + B.nonInviate.length + ')', ico: 'alert', fai: nonInviate });
-      UI.menu(b, voci);
+      if (voci.length) UI.menu(b, voci);
     }
-    /* log attività della board: chi ha cambiato cosa, dallo storico */
+    /* log attività della board: chi ha cambiato cosa, dallo storico. Lo vede chi è nel documento, non chi legge con un link */
     function attivita() {
+      if (osp) return;
       const l = B.dati.storico.slice().reverse().slice(0, 150);
       const w = UI.modale('<h2>Log attività ' + I('log') + '</h2><p class="muted small">Ogni modifica di nomi e celle, dalla più recente; si conserva per 90 giorni.</p>' + (l.length ? '<div class="att">' + l.map((s) => { const c = s.col === 'nome' ? null : colPer(s.col), e = B.dati.elementi[s.el]; return '<button class="arow" data-ap="' + esc(s.el) + '">' + UI.avatar(ctx.profilo(s.da), 28) + '<span class="atx"><span><b>' + esc(ctx.nome(s.da)) + '</b> ha cambiato <b>' + esc(s.col === 'nome' ? 'il nome' : c ? c.nome : 'una colonna eliminata') + '</b> di <b>' + esc(e ? e.nome : 'un elemento eliminato') + '</b></span><small><span class="prima">' + esc(tv(s.prima, c)) + '</span> ' + ico('chev') + ' ' + esc(tv(s.dopo, c)) + '</small></span><small class="muted">' + esc(U.fa(s.il)) + '</small></button>'; }).join('') + '</div>' : '<p class="muted">Nessuna modifica registrata negli ultimi 90 giorni.</p>'), { classe: 'media' });
       w.el.onclick = (e) => { const r = e.target.closest('[data-ap]'); if (r && B.dati.elementi[r.dataset.ap] && !B.dati.elementi[r.dataset.ap].eliminato) { w.chiudi(); apri(r.dataset.ap); } };
@@ -495,7 +519,7 @@
       };
     }
     function nonInviate() {
-      const w = UI.modale('<h2>Modifiche non inviate</h2><p class="muted">Il server le ha rifiutate. Puoi riprovare (per esempio dopo che il proprietario ti ha ridato il ruolo) oppure scartarle.</p><div class="plist2">' + B.nonInviate.map((x) => '<div class="prow"><span class="ptx"><b>' + esc(descriviOp(x.op)) + '</b><small class="muted">' + esc(x.motivo) + '</small></span></div>').join('') + '</div><div class="azioni"><button class="btn" data-scarta>Scarta tutte</button><button class="btn pri" data-riprova>Riprova</button></div>', { classe: 'stretta' });
+      const w = UI.modale('<h2>Modifiche non inviate</h2><p class="muted">Il server le ha rifiutate. Puoi riprovare (per esempio dopo che un Admin ti ha ridato il ruolo) oppure scartarle.</p><div class="plist2">' + B.nonInviate.map((x) => '<div class="prow"><span class="ptx"><b>' + esc(descriviOp(x.op)) + '</b><small class="muted">' + esc(x.motivo) + '</small></span></div>').join('') + '</div><div class="azioni"><button class="btn" data-scarta>Scarta tutte</button><button class="btn pri" data-riprova>Riprova</button></div>', { classe: 'stretta' });
       w.el.onclick = (e) => {
         if (e.target.closest('[data-scarta]')) { B.nonInviate = []; w.chiudi(); B.carica().then(disegna); }
         if (e.target.closest('[data-riprova]')) { const ops = B.nonInviate.map((x) => x.op); B.nonInviate = []; w.chiudi(); B.invia(ops); }
@@ -510,6 +534,8 @@
     function cambiaMese(n) { const m = V.mese || U.oggi().slice(0, 7); const d = new Date(+m.slice(0, 4), +m.slice(5, 7) - 1 + n, 1); V.mese = n === 0 ? null : d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); salvaV(); disegnaCorpo(); }
 
     /* ---------- eventi ---------- */
+    /* comandi che scrivono nella board: valgono solo per chi la modifica, anche se qualcosa li facesse arrivare fin qui */
+    const SOLO_ED = ['nuovo', 'nuovomenu', 'addgruppo', 'addcol', 'addstato', 'adddata', 'addperiodo', 'gmenu', 'kadd'];
     root.addEventListener('click', (e) => {
       const t = e.target;
       if (t.closest('[data-lk]') || t.closest('input[type=checkbox]')) return;
@@ -530,6 +556,7 @@
       const b = t.closest('[data-c]');
       if (b) {
         const k = b.dataset.c;
+        if (!ed && SOLO_ED.includes(k)) return;
         if (k === 'tabella' || k === 'kanban' || k === 'calendario' || k === 'timeline') { V.tipo = k; V.vistaId = null; scorriOggi = k === 'timeline'; salvaV(); return disegna(); }
         if (k === 'addperiodo') { V.tlCol = nuovaColonna('timeline'); salvaV(); return; }
         if (k === 'titolo') return ed && rinominaBoard();
@@ -556,7 +583,7 @@
         if (k === 'espandi') { const id = b.closest('[data-el]').dataset.el; V.aperti[id] = !V.aperti[id]; salvaV(); disegnaCorpo(); if (V.aperti[id] && ed && !B.figli(id).length) { const i = U.$('[data-addsub="' + CSS.escape(id) + '"]', root); if (i) i.focus(); } return; }
         if (k === 'nome') return modificaNome(b);
         if (k === 'apri') return apri(b.closest('[data-el]').dataset.el);
-        if (k === 'commenti') return apri(b.closest('[data-el]').dataset.el, 'commenti');
+        if (k === 'commenti') return apri(b.closest('[data-el]').dataset.el, osp ? null : 'commenti');
         if (k === 'kadd') { const st = statoCol(), cor = b.dataset.corsia; const id = nuovoElemento(null, null, (nid) => [{ t: 'cella', el: nid, col: st.id, v: cor, base: 0 }]); if (id) apri(id); return; }
         if (k === 'meseprec') return cambiaMese(-1);
         if (k === 'mesesucc') return cambiaMese(1);
@@ -567,18 +594,20 @@
     });
     root.addEventListener('change', (e) => {
       const s = e.target.closest('[data-sel]'), g = e.target.closest('[data-selg]');
+      if (!selezione) return;
       if (s) { if (s.checked) selez.add(s.dataset.sel); else selez.delete(s.dataset.sel); s.closest('tr').classList.toggle('scelta', s.checked); massa(); const sez = s.closest('[data-g]'); if (sez) { const all = visibili(sez.dataset.g).every((x) => selez.has(x.id)); const h = U.$('[data-selg]', sez); if (h) h.checked = all; } }
       if (g) { visibili(g.dataset.selg).forEach((x) => { if (g.checked) selez.add(x.id); else selez.delete(x.id); }); disegnaCorpo(); }
     });
     root.addEventListener('keydown', (e) => {
       const i = e.target.closest('[data-addel]'), s = e.target.closest('[data-addsub]');
       if (e.key === 'Enter' && e.target.matches('.calc[data-giorno]')) return popGiorno(e.target);
+      if (!ed) return;
       if (i && e.key === 'Enter' && i.value.trim()) { const g = i.dataset.addel; nuovoElemento(g, i.value.trim()); setTimeout(() => { const n = U.$('[data-addel="' + CSS.escape(g) + '"]', root); if (n) n.focus(); }, 30); }
       if (s && e.key === 'Enter' && s.value.trim()) { const p = s.dataset.addsub; nuovoElemento(null, s.value.trim(), null, p); setTimeout(() => { const n = U.$('[data-addsub="' + CSS.escape(p) + '"]', root); if (n) n.focus(); }, 30); }
     });
     /* trascinamento: righe nella tabella (ordine e gruppo), schede tra le corsie del Kanban */
     let trascinato = null;
-    root.addEventListener('dragstart', (e) => { const r = e.target.closest('[data-el][draggable]'); if (!r) return; trascinato = r.dataset.el; e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', trascinato); } catch (er) { /* */ } r.classList.add('trasc'); });
+    root.addEventListener('dragstart', (e) => { const r = ed && e.target.closest('[data-el][draggable]'); if (!r) return; trascinato = r.dataset.el; e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', trascinato); } catch (er) { /* */ } r.classList.add('trasc'); });
     root.addEventListener('dragend', () => { trascinato = null; U.$$('.trasc,.sopra', root).forEach((x) => x.classList.remove('trasc', 'sopra')); });
     root.addEventListener('dragover', (e) => { if (!trascinato) return; const z = e.target.closest('tr[data-el]:not(.sub),.kcol'); if (z) { e.preventDefault(); U.$$('.sopra', root).forEach((x) => x.classList.remove('sopra')); z.classList.add('sopra'); } });
     root.addEventListener('drop', (e) => {
@@ -597,7 +626,11 @@
     async function ricarica() {
       if (chiuso) return;
       if (occupato()) { clearTimeout(attesa); attesa = setTimeout(ricarica, 700); return; }
-      await B.carica(); disegna();
+      if (!osp) { await B.carica(); return disegna(); }
+      /* ospite: se la board non si legge più (lettura spenta, link ritirato o scaduto) lo si chiede al guscio, che chiude la board
+         e mostra la sua schermata; senza rete resta a schermo ciò che c'è */
+      try { await B.carica(); } catch (e) { if (chiuso || (e && e.codice === 'rete')) return; if (e && (e.codice === 'link' || e.codice === 'accesso')) return shell.ricontrollaLettura(); throw e; }
+      if (!chiuso) disegna();
     }
     B.on((why) => {
       if (why === 'conflitti') Z.dettaglio.conflitti(B, ctx);
@@ -607,7 +640,7 @@
     const stacca = D.on(async (m) => {
       if (N.Sync.offline) return;
       if (m.cosa === 'zeno' && m.doc === doc.id) ricarica();
-      if (m.cosa === 'membri' && m.doc === doc.id) { membri = await D.condivisione.membri(doc.id); intestazione(); }
+      if (m.cosa === 'membri' && m.doc === doc.id) { membri = await leggiMembri(); if (chiuso) return; intestazione(); if (osp) disegnaCorpo(); }
       if (m.cosa === 'documenti' && m.doc === doc.id) { try { info = await D.documenti.apri(doc.id); intestazione(); } catch (er) { /* */ } }
     });
     let eraOffline = N.Sync.offline;
@@ -621,7 +654,7 @@
     if (daAprire && B.dati.elementi[daAprire]) { const e0 = B.dati.elementi[daAprire]; if (e0.padre) { V.aperti[e0.padre] = true; disegnaCorpo(); } apri(daAprire); }
     if (B.coda.length) B.svuota();
     return {
-      chiudi() { chiuso = true; stacca(); removeEventListener('resize', suRidim); N.Sync.asc = N.Sync.asc.filter((f) => f !== suSync); Z.dettaglio.chiudi(true); N.Sync.imposta({ attesa: 0 }); }
+      chiudi() { chiuso = true; clearTimeout(attesa); UI.chiudiPop(); stacca(); removeEventListener('resize', suRidim); N.Sync.asc = N.Sync.asc.filter((f) => f !== suSync); Z.dettaglio.chiudi(true); N.Sync.imposta({ attesa: 0 }); }
     };
   };
 })(window.N = window.N || {});

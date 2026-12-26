@@ -1,5 +1,7 @@
 /* zeno - copia locale della board, coda delle modifiche ("posta in uscita"), invio e conflitti per cella
-   (punti 144, 168, 274-279). Lo schermo non aspetta mai la rete: ogni modifica si applica subito qui. */
+   (punti 144, 168, 274-279). Lo schermo non aspetta mai la rete: ogni modifica si applica subito qui.
+   Che cosa si può fare lo dice il guscio (N.Shell.permessi): Admin ed Editor modificano, il Lettore commenta ed esporta,
+   chi legge con un link (ospite, senza utente) guarda soltanto: non ha coda e nulla di suo parte verso il server. */
 (function (N) {
   'use strict';
   const U = N.U, D = N.D, UI = N.UI;
@@ -10,18 +12,22 @@
       this.id = doc.id; this.doc = doc; this.utente = utente; this.dati = null; this.coda = []; this.inviando = false;
       this.conflitti = []; this.nonInviate = []; this.asc = []; this.cambiate = new Set();
       this.inVolo = 0; this.tentativi = 0; this.ritento = null;
-      this.chiaveCoda = 'zcoda:' + utente.id + ':' + doc.id;
+      this.io = utente ? utente.id : null; this.permessi = N.Shell.permessi(doc);
+      this.chiaveCoda = this.io ? 'zcoda:' + this.io + ':' + doc.id : null;
     }
     on(f) { this.asc.push(f); }
     avvisa(why) { this.asc.forEach((f) => f(why)); }
-    get puoModificare() { return this.doc.ruolo !== 'lettore'; }
-    salvaCoda() { try { sessionStorage.setItem(this.chiaveCoda, JSON.stringify(this.coda)); } catch (e) { /* */ } N.Sync.imposta({ attesa: this.coda.length }); }
+    get puoModificare() { return this.permessi.modifica; }
+    /* scrive qualcosa chi modifica o commenta: per tutti gli altri la coda resta vuota */
+    get scrive() { return !!this.io && (this.permessi.modifica || this.permessi.commenta); }
+    leggiCoda() { if (!this.scrive) return []; try { return JSON.parse(sessionStorage.getItem(this.chiaveCoda) || '[]'); } catch (e) { return []; } }
+    salvaCoda() { if (!this.scrive) return; try { sessionStorage.setItem(this.chiaveCoda, JSON.stringify(this.coda)); } catch (e) { /* */ } N.Sync.imposta({ attesa: this.coda.length }); }
 
     async carica() {
       const server = Z.sana(await D.zeno.carica(this.id));
       const prima = this.dati;
-      try { this.coda = JSON.parse(sessionStorage.getItem(this.chiaveCoda) || '[]'); } catch (e) { this.coda = []; }
-      this.coda.forEach((op) => Board.applica(server, op, this.utente.id));
+      this.coda = this.leggiCoda();
+      this.coda.forEach((op) => Board.applica(server, op, this.io));
       this.cambiate = new Set();
       if (prima) Object.keys(server.celle).forEach((k) => { if (!prima.celle[k] || prima.celle[k].ver !== server.celle[k].ver) this.cambiate.add(k); });
       this.dati = server; this.ricalcola(); N.Sync.imposta({ attesa: this.coda.length });
@@ -39,10 +45,11 @@
     /* accoda: due modifiche della stessa cella in coda diventano una sola, con la versione di partenza.
        Non si fonde mai dentro un'operazione già in viaggio (le prime "inVolo" della coda): andrebbe persa */
     invia(ops) {
+      if (!this.scrive) return;
       ops = [].concat(ops);
       ops.forEach((op) => {
         if (op.t === 'cella' && op.base === undefined) op.base = (this.dati.celle[op.el + '|' + op.col] || {}).ver || 0;
-        Board.applica(this.dati, op, this.utente.id);
+        Board.applica(this.dati, op, this.io);
         const doppia = op.t === 'cella' && this.coda.find((x, i) => i >= this.inVolo && x.t === 'cella' && x.el === op.el && x.col === op.col);
         if (doppia) { doppia.v = op.v; if (op.forza) doppia.forza = true; }
         else this.coda.push(op);
@@ -56,7 +63,7 @@
        solo quelle spedite. Errore di rete: la coda resta e si riprova con attesa crescente. Ogni altro errore non si
        risolve riprovando: quelle operazioni passano in "non inviate" e l'app lo dice una volta */
     async svuota() {
-      if (this.inviando || N.Sync.offline || !this.coda.length) return;
+      if (this.inviando || N.Sync.offline || !this.coda.length || !this.scrive) return;
       this.inviando = true; clearTimeout(this.ritento);
       const ops = this.coda.slice(0, Board.BLOCCO).map((op) => Object.assign({}, op)); this.inVolo = ops.length;
       let esito = null, attesa = 50;

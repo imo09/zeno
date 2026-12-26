@@ -1,6 +1,7 @@
 /* zeno - import ed export CSV in formato italiano (punti 153, 181): separatore ";", decimali con ",",
    date gg/mm/aaaa, BOM UTF-8 per Excel. I sotto-elementi seguono il loro elemento, con la colonna "Elemento padre".
-   In fondo: le scadenze come file .ics, per portarle in un calendario (legame leggero, senza server). */
+   In fondo: le scadenze come file .ics, per portarle in un calendario (legame leggero, senza server).
+   Esporta chi è nel documento (Admin, Editor, Lettore), importa chi lo modifica; chi legge con un link né l'uno né l'altro. */
 (function (N) {
   'use strict';
   const U = N.U, UI = N.UI, esc = U.esc;
@@ -27,6 +28,7 @@
       return out;
     },
     esporta(B, ctx, doc, visibili, scelti) {
+      if (!B.permessi.esporta) return;
       const r = Z.csv.righe(B, ctx, visibili, scelti);
       U.scarica(U.csvScrivi(r), (doc.titolo || 'board').replace(/[^\w\- àèéìòù]+/gi, '').trim() + ' - ' + U.data(U.oggi()).replace(/\//g, '-') + '.csv', 'text/csv;charset=utf-8');
       UI.toast((r.length - 1) + ' righe esportate');
@@ -62,6 +64,7 @@
       return { ops, stat };
     },
     async importa(B, ctx) {
+      if (!B.puoModificare) return;
       const [f] = await U.scegliFile('.csv,text/csv'); if (!f) return;
       let righe;
       try { righe = U.csvLeggi(await leggiCsv(f)).map((r) => r.map(pulito)); } catch (er) { return UI.errore(new Error('Non riesco a leggere il file: ' + (er.message || 'formato non riconosciuto'))); }
@@ -119,6 +122,7 @@
     },
     /* gli elementi non completati della vista (con i loro sotto-elementi) che hanno una data */
     dellaBoard(B, ctx, doc, visibili) {
+      if (!B.permessi.esporta) return [];
       const cols = B.colonne(), st = B.calc.colonnaStato ? B.dati.colonne[B.calc.colonnaStato] : null, pers = cols.filter((c) => c.tipo === 'persona'), out = [];
       const url = location.href.split('#')[0] + '#/d/' + doc.id;
       const uno = (g, e, padre) => {
