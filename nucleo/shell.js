@@ -94,6 +94,7 @@
   const minuti = (sec) => (sec < 90 ? 'un minuto' : Math.ceil(sec / 60) + ' minuti');
   const breve = (email) => String(email || '').split('@')[0];
 
+  const caricati = {}, assistente = { io: '', si: false };
   const Shell = {
     cfg: null, utente: null, vista: null, doc: null, persone: {}, versione: '', aggiorna: null, backupDaFare: undefined, ultimoBackup: null,
     async avvia(cfg) {
@@ -229,7 +230,7 @@
     profiloDi(id) { return Object.prototype.hasOwnProperty.call(Shell.persone, id) ? Shell.persone[id] : { id, nome: '?' }; },
 
     async disegna() {
-      UI.chiudiPop();
+      UI.chiudiPop(); if (N.Assistente) N.Assistente.chiudi();
       const root = U.$('#app'), o = Shell.ospite; let rt = Shell.rotta();
       if (rt.r === 'passa') return Shell.passaggio(prendiPassa(), false);
       /* link di lettura e link dell'email d'invito: il codice passa dall'indirizzo alla scheda (sessionStorage) e l'indirizzo diventa
@@ -939,10 +940,26 @@
       });
     },
 
+    /* file che servono solo ad alcuni, caricati alla prima richiesta: Shell.carica('nucleo/x.css', 'nucleo/x.js'). Uno per volta, nell'ordine dato */
+    carica: (...l) => l.reduce((p, u) => p.then(() => caricati[u] || (caricati[u] = new Promise((ok, no) => {
+      const css = u.endsWith('.css'), e = document.createElement(css ? 'link' : 'script'); if (css) { e.rel = 'stylesheet'; e.href = u; } else e.src = u;
+      e.onload = () => ok(); e.onerror = () => { delete caricati[u]; e.remove(); no(new Error('Non si riesce a caricare una parte dell\'app: controlla la rete e riprova')); }; document.head.appendChild(e);
+    }))), Promise.resolve()),
+    /* l'assistente c'è per chi ha un conto, con il server e se la piattaforma lo tiene acceso: si chiede una volta per pagina e per persona */
+    async assistente() {
+      const io = Shell.utente && Shell.utente.id; if (!io || Shell.ospite || D.modo === 'prova') return false; if (assistente.io === io) return assistente.si;
+      try { const s = await D.assistente.stato(); Object.assign(assistente, { io, si: !!s.acceso }); return assistente.si; } catch (e) { return false; }
+    },
+    /* apre (o chiude) il pannello: `adattatore` è la funzione dell'app che lo prepara, una volta caricati i file */
+    async apriAssistente(da, adattatore) {
+      if (N.Assistente && N.Assistente.aperto()) return N.Assistente.chiudi(); const doc = Shell.doc;
+      try { await Shell.carica('nucleo/assistente.css', 'nucleo/assistente.js', 'js/assistente.js'); } catch (e) { return UI.errore(e); }
+      if (Shell.doc === doc && !N.Assistente.aperto()) return N.Assistente.apri(adattatore(), da);
+    },
     /* gestione della piattaforma, per il master: schede, così accanto ai documenti e al registro possono arrivarne altre. Ogni scheda ha { id, nome, disegna(el) } */
     schedeGestione: [],
     async gestione(el) {
-      const schede = [{ id: 'documenti', nome: 'Documenti', disegna: (x) => Shell.gestioneDocumenti(x) }, { id: 'registro', nome: 'Registro del master', disegna: (x) => Shell.gestioneRegistro(x) }].concat(Shell.schedeGestione), scelta = schede.find((x) => x.id === Shell.schedaGestione) || schede[0];
+      const schede = [{ id: 'documenti', nome: 'Documenti', disegna: (x) => Shell.gestioneDocumenti(x) }, { id: 'registro', nome: 'Registro del master', disegna: (x) => Shell.gestioneRegistro(x) }].concat(D.modo === 'prova' ? [] : { id: 'assistente', nome: 'Assistente', disegna: async (x) => { try { await Shell.carica('nucleo/assistente.css', 'nucleo/assistente.js'); } catch (e) { return UI.errore(e); } return N.Assistente.consumi(x); } }, Shell.schedeGestione), scelta = schede.find((x) => x.id === Shell.schedaGestione) || schede[0];
       el.innerHTML = '<div class="home gest"><div class="hhead"><div><p class="ey">Solo per chi gestisce la piattaforma</p><h1>Gestione piattaforma ' + Shell.i('gestione') + '</h1></div></div>' +
         (schede.length > 1 ? '<div class="gschede">' + UI.segmenti('scheda', schede.map((x) => [x.id, x.nome]), scelta.id, 'Sezione') + '</div>' : '') + '<div id="gcorpo"></div></div>';
       el.querySelector('.gest').addEventListener('scelta', (e) => { if (e.detail.nome === 'scheda') { Shell.schedaGestione = e.detail.valore; Shell.gestione(el); } });

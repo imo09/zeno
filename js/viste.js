@@ -36,7 +36,7 @@
     if (!osp) { try { V = Object.assign(V, JSON.parse(localStorage.getItem(chiaveV) || '{}')); } catch (e) { /* */ } }
     let viste = osp ? [] : await D.zeno.viste(doc.id);
     let sel = null, attesa = null, chiuso = false, scorriOggi = V.tipo === 'timeline';
-    const selez = new Set();
+    const selez = new Set(); let conAss = false; if (!osp) shell.assistente().then((si) => { if (si && !chiuso) { conAss = true; barra(); } });
     const salvaV = () => { if (osp) return; try { localStorage.setItem(chiaveV, JSON.stringify(V)); } catch (e) { /* */ } };
     const ctx = { nome: (id) => shell.nome(id), profilo: (id) => shell.profiloDi(id), io: () => (shell.utente ? shell.utente.id : null), membri: () => membri.filter((m) => m.utente), puoModificare: ed };
     /* nei filtri per persona "Me" vale solo per chi ha un conto */
@@ -113,7 +113,7 @@
         (V.tipo === 'kanban' && B.colonne().some((c) => c.tipo === 'stato') ? sc(B.colonne().filter((c) => c.tipo === 'stato'), statoCol(), 'zkcol') : '') +
         (V.tipo === 'calendario' && calCol() ? sc(B.colonne().filter((c) => c.tipo === 'data' || c.tipo === 'timeline'), calCol(), 'zccol') : '') +
         (V.tipo === 'timeline' && tlCol() ? sc(B.colonne().filter((c) => c.tipo === 'timeline' || c.tipo === 'data'), tlCol(), 'ztcol') + '<select class="sm" id="ztscala" title="Scala"><option value="giorni"' + (V.tlScala !== 'mesi' ? ' selected' : '') + '>Giorni</option><option value="mesi"' + (V.tlScala === 'mesi' ? ' selected' : '') + '>Mesi</option></select>' : '') +
-        I('strumenti') + '<span class="sp"></span>' + (osp ? '' : '<button class="ib0" data-pop data-c="menu" aria-label="Altre azioni">' + ico('menu') + '</button>');
+        I('strumenti') + '<span class="sp"></span>' + (conAss ? '<button class="btn sm con-ass" data-c="assistente" title="Assistente" aria-label="Assistente">' + ico('spark') + '<span class="solo-l">Assistente</span></button>' : '') + (osp ? '' : '<button class="ib0" data-pop data-c="menu" aria-label="Altre azioni">' + ico('menu') + '</button>');
       U.$('#zfiltri', root).innerHTML = (V.ritardo ? '<span class="fchip"><b>In ritardo</b><button class="ib0" data-noritardo aria-label="Togli il filtro in ritardo">' + ico('x') + '</button></span>' : '') + (np ? '<span class="fchip">Owner: <b>' + esc(V.persone.map((p) => ctx.nome(p).split(' ')[0]).join(', ')) + '</b><button class="ib0" data-nopers aria-label="Togli">' + ico('x') + '</button></span>' : '') +
         V.filtri.map((f, i) => { const c = colPer(f.col); if (!c) return ''; const op = (Z.OPERATORI[c.tipo].find((o) => o[0] === f.op) || [])[1]; return '<span class="fchip">' + esc(c.nome) + ' ' + esc(op || '') + ' <b>' + esc(valoreFiltro(f, c)) + '</b><button class="ib0" data-delf="' + i + '" aria-label="Togli filtro">' + ico('x') + '</button></span>'; }).join('') +
         (nf + np + (V.ritardo ? 1 : 0) > 1 ? '<button class="btn sm link" data-c="nofiltri">Togli tutti</button>' : '');
@@ -274,7 +274,7 @@
 
     /* ---------- selezione multipla e azioni di massa ---------- */
     function massa() {
-      const el = U.$('#zmassa', root);
+      const el = U.$('#zmassa', root); if (N.Assistente) N.Assistente.ambito(); /* il pannello aperto segue la selezione */
       for (const id of Array.from(selez)) { const e = B.dati.elementi[id]; if (!e || e.eliminato) selez.delete(id); }
       if (!selez.size) { el.classList.remove('on'); el.innerHTML = ''; return; }
       el.classList.add('on');
@@ -282,6 +282,8 @@
         (ed ? '<button class="mb" data-pop data-m="stato">' + ico('check') + 'Stato</button><button class="mb" data-pop data-m="persona">' + ico('user') + 'Owner</button><button class="mb" data-pop data-m="sposta">' + ico('chev') + 'Sposta</button><button class="mb" data-m="duplica">' + ico('copy') + 'Duplica</button><button class="mb rosso" data-m="elimina">' + ico('trash') + 'Elimina</button>' : '') +
         (P.esporta ? '<button class="mb" data-m="csv">' + ico('down') + 'CSV</button>' : '') + I('selezione') + '<button class="ib0" data-m="via" aria-label="Annulla la selezione">' + ico('x') + '</button>';
     }
+    /* assistente: il pannello è del nucleo, qui ci sono il pulsante e ciò che gli serve della board */
+    const apriAss = (b) => shell.apriAssistente(b, () => Z.assistente({ B, doc, ed, titolo: () => info.titolo, scelti: () => Array.from(selez), ordinata: () => !!V.ordine, apri: (l) => { l.forEach((id) => { V.aperti[id] = true; }); salvaV(); } }));
     function azioneMassa(b) {
       const ids = Array.from(selez), k = b.dataset.m;
       if (k === 'via') { selez.clear(); return disegnaCorpo(); }
@@ -580,6 +582,7 @@
         if (k === 'nofiltri') { V.filtri = []; V.persone = []; V.ritardo = false; V.vistaId = null; salvaV(); return disegna(); }
         if (k === 'salvavista') return salvaVista();
         if (k === 'menu') return menuBoard(b);
+        if (k === 'assistente') return apriAss(b);
         if (k === 'nuovo') { const id = nuovoElemento((B.gruppi()[0] || {}).id); if (id) apri(id); return; }
         if (k === 'nuovomenu') return UI.menu(b, [{ testo: 'Nuovo gruppo', ico: 'plus', fai: aggiungiGruppo }, { testo: 'Nuova colonna', ico: 'plus', fai: () => menuAddCol(b) }, { testo: 'Importa da CSV', ico: 'up', fai: () => Z.csv.importa(B, ctx) }], { destra: false });
         if (k === 'addgruppo') return aggiungiGruppo();
@@ -630,7 +633,7 @@
     });
 
     /* ---------- dettaglio, conflitti, tempo reale ---------- */
-    function apri(id, tab) { sel = id; Z.dettaglio.apri(B, id, { ctx, lav, modifica, elimina, nuovoElemento, duplica, apri, membri: () => membri, chiudi: () => { sel = null; disegnaCorpo(); } }, tab); disegnaCorpo(); }
+    function apri(id, tab) { if (N.Assistente && N.Assistente.aperto() && innerWidth < 1000) N.Assistente.chiudi(); sel = id; Z.dettaglio.apri(B, id, { ctx, lav, modifica, elimina, nuovoElemento, duplica, apri, membri: () => membri, chiudi: () => { sel = null; disegnaCorpo(); } }, tab); disegnaCorpo(); }
     const occupato = () => !!document.querySelector('.pop') || (document.activeElement && document.activeElement.closest && document.activeElement.closest('.zb,.zdet') && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && document.activeElement.type !== 'checkbox');
     async function ricarica() {
       if (chiuso) return;

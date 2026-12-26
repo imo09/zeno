@@ -814,6 +814,8 @@
   /* eventi dalle altre schede (in produzione: Supabase Realtime) */
   D.on = (f) => C.on((m) => { if (m && m.scheda !== SCHEDA) f(m); });
   D.invia = (m) => C.invia(Object.assign({ da: sess.get(), scheda: SCHEDA }, m));
+  /* l'assistente ha bisogno del server: in prova non c'è */
+  D.assistente = { stato: async () => ({ acceso: false }) };
   D._tab = tab; D._mutaTab = mutaTab; D._sess = sess; D._breve = Breve;
 
   /* dati di prova: tre persone, rubrica di Simo; ogni app aggiunge i suoi documenti */
