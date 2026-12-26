@@ -25,7 +25,7 @@
   Breve.offri(() => (breve() ? { token, profilo: io, codiceIl: +ss.get('np:codiceIl') || 0 } : null));
 
   /* stato della rete: quando il server non risponde l'app passa a "offline" e riprova da sola */
-  let giu = false, sonda = null;
+  let giu = false, sonda = null, lettura = null; /* lettura: il codice dell'ospite, solo in memoria */
   const tasta = () => fetch(API + '/', { cache: 'no-store' }).then((r) => { if (r.ok) rete(true); }).catch(() => { /* */ });
   function rete(su) {
     if (su === !giu) return; giu = !su;
@@ -47,15 +47,16 @@
   /* `gettone` sostituisce quello della sessione in uso (una stringa vuota: nessuno): serve alle chiamate che non riguardano
      la sessione di questa scheda, e in quel caso una risposta "accesso" non la fa cadere */
   async function chiama(f, a, gettone) {
-    const t = gettone === undefined ? token : gettone; let r;
-    try { r = await fetch(API + '/rpc', { method: 'POST', headers: Object.assign({ 'content-type': 'application/json' }, t ? { authorization: 'Bearer ' + t } : {}), body: JSON.stringify({ f, a, app: app(), tab: SCHEDA }) }); }
+    /* chi legge con un link manda il codice di lettura al posto del gettone: vale per le sole chiamate di lettura del suo documento */
+    const ospite = !!lettura && gettone === undefined, t = gettone === undefined ? token : gettone, aut = ospite ? 'Lettura ' + lettura : t ? 'Bearer ' + t : ''; let r;
+    try { r = await fetch(API + '/rpc', { method: 'POST', headers: Object.assign({ 'content-type': 'application/json' }, aut ? { authorization: aut } : {}), body: JSON.stringify({ f, a, app: app(), tab: SCHEDA }) }); }
     catch (e) { rete(false); throw noRete(f, 'connessione assente'); }
     let j = null; try { j = await r.json(); } catch (e) { /* risposta non leggibile */ }
     if (!j || j.errore || !r.ok) {
       if (!j && r.status >= 500) { rete(false); throw noRete(f, 'il server non risponde'); }
       rete(true);
       const x = (j && j.errore) || { codice: 'server', messaggio: (scrive(f) ? 'Non salvato: risposta inattesa dal server. Riprova tra poco.' : 'Risposta inattesa dal server: riprova tra poco') };
-      if (x.codice === 'accesso' && token && gettone === undefined) scaduta();
+      if (x.codice === 'accesso' && token && gettone === undefined && !ospite) scaduta(); /* un rifiuto a una chiamata d'ospite non riguarda la sessione */
       throw errore(x.codice, x.messaggio, x.attesa ? { attesa: x.attesa } : null);
     }
     rete(true);
@@ -64,7 +65,7 @@
   /* le letture restano in copia sul dispositivo: se la rete manca si lavora sull'ultima copia */
   const COPIA = ['documenti.elenca', 'documenti.apri', 'profilo.leggi', 'rubrica.elenca', 'condivisione.membri', 'zeno.carica', 'zeno.viste', 'zeno.mie', 'iris.commenti', 'iris.versioni'];
   async function rpc(f, ...a) {
-    const k = io && COPIA.includes(f) ? 'nv:' + io.id + ':' + f + ':' + JSON.stringify(a) : null;
+    const k = io && !lettura && COPIA.includes(f) ? 'nv:' + io.id + ':' + f + ':' + JSON.stringify(a) : null;
     try { const r = await chiama(f, a); if (k) KV.set(k, r).catch(() => { /* */ }); return r; }
     catch (e) { if (e.codice === 'rete' && k) { const v = await KV.get(k).catch(() => undefined); if (v !== undefined) return v; } throw e; }
   }
@@ -100,8 +101,8 @@
   function ferma(c) { c.fermo = true; clearTimeout(c.timer); clearInterval(c.batt); delete canali[c.doc]; if (c.ws) { try { c.ws.close(1000); } catch (e) { /* */ } } }
   function riprova(c) { if (c.fermo) return; clearTimeout(c.timer); c.timer = setTimeout(() => collega(c), ATTESE[Math.min(c.tent++, ATTESE.length - 1)]); }
   function collega(c) {
-    if (c.fermo || !token) return;
-    let ws; try { ws = new WebSocket(API.replace(/^http/, 'ws') + '/ws/' + encodeURIComponent(c.doc), ['np', token, SCHEDA]); } catch (e) { return riprova(c); }
+    if (c.fermo || (!token && !lettura)) return;
+    let ws; try { ws = new WebSocket(API.replace(/^http/, 'ws') + '/ws/' + encodeURIComponent(c.doc), lettura ? ['np-lettura', lettura, SCHEDA] : ['np', token, SCHEDA]); } catch (e) { return riprova(c); }
     ws.binaryType = 'arraybuffer'; c.ws = ws;
     const dico = (m) => c.asc.slice().forEach((f) => { try { f(m); } catch (e) { console.error(e); } });
     ws.onopen = () => {
@@ -116,6 +117,8 @@
       let m; try { m = JSON.parse(e.data); } catch (x) { return; }
       if (!m || typeof m !== 'object') return;
       m.doc = c.doc; dico(m);
+      /* il numero di ospiti collegati arriva con il saluto del server e con la presenza */
+      if (typeof m.ospiti === 'number') ascPres.slice().forEach((f) => f({ t: 'pres', doc: c.doc, ospiti: m.ospiti }));
       if (m.t === 'dati') emetti(m);
       else if (m.t === 'pres') { if (m.u && N.Shell && N.Shell.persone[m.u.id]) m.u.avatar = N.Shell.persone[m.u.id].avatar; ascPres.slice().forEach((f) => f(m)); }
       else if (m.t === 'via') ascPres.slice().forEach((f) => f({ t: 'pres', doc: c.doc, tab: m.tab, via: true }));
@@ -126,9 +129,11 @@
       if (era) dico({ t: 'chiuso' });
       if (c.fermo) return;
       /* accesso revocato: lo dice a chi ascolta e riprova di rado */
-      if (e.code === 4403) { c.tent = ATTESE.length; emetti({ t: 'dati', cosa: 'membri', doc: c.doc }); }
+      if (e.code === 4403) { c.tent = ATTESE.length; emetti({ t: 'dati', cosa: lettura ? 'lettura' : 'membri', doc: c.doc }); }
+      /* troppi ospiti collegati: il documento si legge lo stesso, senza tempo reale; si riprova di rado */
+      if (e.code === 4429) c.tent = ATTESE.length;
       /* sessione finita: il controllo dell'utente riporta alla schermata di accesso */
-      if (e.code === 4401) { c.tent = ATTESE.length; D.accesso.utente().catch(() => { /* */ }); }
+      if (e.code === 4401 && !lettura) { c.tent = ATTESE.length; D.accesso.utente().catch(() => { /* */ }); }
       riprova(c);
     };
     ws.onerror = () => { /* segue sempre onclose */ };
@@ -157,11 +162,12 @@
     on(f) { ascPres.push(f); return () => { ascPres = ascPres.filter((x) => x !== f); }; }
   };
 
-  const D = { modo: 'nuvola', RUOLI: P.RUOLI };
+  const D = { modo: 'nuvola', RUOLI: P.RUOLI, permessi: P.permessi };
   const via = (ns, nomi) => { D[ns] = D[ns] || {}; nomi.forEach((n) => { D[ns][n] = (...a) => rpc(ns + '.' + n, ...a); }); };
   via('rubrica', ['elenca', 'aggiungi', 'rimuovi']);
   via('documenti', ['elenca', 'apri', 'crea', 'rinomina', 'descrivi', 'tocca', 'elimina', 'ripristina', 'distruggi']);
-  via('condivisione', ['membri', 'invita', 'cambiaRuolo', 'rimuovi', 'creaLink', 'links', 'revocaLink', 'usaLink', 'esci']);
+  via('condivisione', ['membri', 'invita', 'rinvia', 'cambiaRuolo', 'cedi', 'rimuovi', 'creaLink', 'links', 'revocaLink', 'usaLink', 'esci', 'lettura', 'linkLettura', 'registro']);
+  via('master', ['documenti', 'registro']);
   via('zeno', ['carica', 'applica', 'mie', 'avanzamento', 'importa', 'viste', 'salvaVista', 'eliminaVista']);
   via('iris', ['versioni', 'salvaVersione', 'leggiVersione', 'commenti', 'commenta', 'aggiornaCommento']);
   D.zeno.calcola = P.zeno.calcola;
@@ -230,6 +236,27 @@
     async esciOvunque() { await chiama('accesso.esciOvunque', []); await pulisci(); },
     async utentiProva() { return []; },
     async entraProva() { throw errore('accesso', 'Si entra con la password o con il codice ricevuto via email'); }
+  };
+
+  /* invito via email: il link fa leggere, non fa entrare. Per entrare il server manda il codice all'indirizzo invitato (che il browser
+     non conosce per intero) e lo verifica con il token dell'invito. Sono chiamate senza sessione */
+  D.invito = {
+    leggi: (t) => chiama('invito.leggi', [t], ''),
+    async codice(t) { const r = await chiama('invito.codice', [t], ''); if (r && r.richiesta) ls.set('np:richiesta', JSON.stringify({ e: 'invito:' + t, r: r.richiesta })); return r; },
+    async entra(t, codice, richiesta, resta) {
+      let q = null; try { q = JSON.parse(ls.get('np:richiesta') || 'null'); } catch (e) { q = null; }
+      const r = await chiama('invito.entra', [t, codice, richiesta || (q && q.e === 'invito:' + t ? q.r : ''), quanto(resta)], ''); ls.set('np:richiesta', null); lettura = null;
+      return { profilo: dentro(r, corta(resta), true), documento: r.documento, nuovo: !!r.nuovo };
+    }
+  };
+  /* ospite: chi legge con un link. Il codice di lettura resta in memoria in questa scheda e non diventa mai una sessione;
+     finché è impostato le chiamate e il tempo reale lo usano al posto del gettone */
+  D.ospite = {
+    get codice() { return lettura; },
+    async entra(codice) { lettura = String(codice || ''); try { const d = await chiama('documenti.apri', [null]); if (!d || !d.id) throw errore('link', 'Il link di lettura non è più valido'); return d; } catch (e) { lettura = null; throw e; } },
+    /* per il link di un invito, di cui il documento è già noto */
+    async entraIn(codice, doc) { lettura = String(codice || ''); try { return await chiama('documenti.apri', [doc]); } catch (e) { lettura = null; throw e; } },
+    esci() { lettura = null; }
   };
 
   D.profilo = {

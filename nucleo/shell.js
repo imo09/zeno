@@ -16,14 +16,18 @@
   const Pres = {
     doc: null, altri: {}, timer: null,
     entra(doc) { Pres.esci(); Pres.doc = doc; Pres.batti(); Pres.timer = setInterval(Pres.batti, 4000); },
-    esci() { if (Pres.doc) N.Canale.invia({ t: 'pres', doc: Pres.doc, tab: TAB, via: true }); clearInterval(Pres.timer); Pres.doc = null; Pres.altri = {}; Shell.disegnaPres(); },
-    batti() { if (!Pres.doc || Sync.offline || !Shell.utente) return; const u = Shell.utente; N.Canale.invia({ t: 'pres', doc: Pres.doc, tab: TAB, u: { id: u.id, nome: u.nome || u.email, avatar: u.avatar }, ts: Date.now() }); Pres.pulisci(); },
+    esci() { if (Pres.doc) N.Canale.invia({ t: 'pres', doc: Pres.doc, tab: TAB, via: true }); clearInterval(Pres.timer); Pres.doc = null; Pres.altri = {}; Pres.dalServer = null; Shell.disegnaPres(); },
+    /* chi legge con un link non ha un nome: batte lo stesso, per ricevere la presenza degli altri, ma non compare tra le persone */
+    batti() { if (!Pres.doc || Sync.offline || (!Shell.utente && !Shell.ospite)) return; const u = Shell.ospite ? null : Shell.utente; N.Canale.invia({ t: 'pres', doc: Pres.doc, tab: TAB, u: u ? { id: u.id, nome: u.nome || breve(u.email), avatar: u.avatar } : null, ts: Date.now() }); Pres.pulisci(); },
     ricevi(m) {
       if (m.t !== 'pres' || m.doc !== Pres.doc || m.tab === TAB || Sync.offline) return;
+      if (typeof m.ospiti === 'number') Pres.dalServer = m.ospiti; if (!m.tab) return Shell.disegnaPres();
       if (m.via) delete Pres.altri[m.tab]; else { const nuovo = !Pres.altri[m.tab]; Pres.altri[m.tab] = { u: m.u, ts: Date.now() }; if (nuovo) Pres.batti(); }
       Shell.disegnaPres();
     },
     pulisci() { const t = Date.now(); let c = false; Object.keys(Pres.altri).forEach((k) => { if (t - Pres.altri[k].ts > 11000) { delete Pres.altri[k]; c = true; } }); if (c) Shell.disegnaPres(); },
+    /* quanti leggono con il link: il numero che dà il server, altrimenti le schede senza nome viste da qui */
+    ospiti() { return Pres.dalServer != null ? Pres.dalServer : Object.values(Pres.altri).filter((x) => !x.u).length; },
     persone() { const o = {}; Object.values(Pres.altri).forEach((x) => { if (x.u && x.u.id !== (Shell.utente || {}).id) o[x.u.id] = x.u; }); return Object.values(o); }
   };
 
@@ -73,6 +77,7 @@
     try { return await fn(); } finally { if (f) delete f.dataset.occupato; if (voce) voce.textContent = ''; if (b.isConnected) { fermi.forEach((x) => { x.disabled = false; }); b.removeAttribute('aria-busy'); b.innerHTML = prima; } }
   };
   const minuti = (sec) => (sec < 90 ? 'un minuto' : Math.ceil(sec / 60) + ' minuti');
+  const breve = (email) => String(email || '').split('@')[0];
 
   const Shell = {
     cfg: null, utente: null, vista: null, doc: null, persone: {}, versione: '', aggiorna: null, backupDaFare: undefined, ultimoBackup: null,
@@ -85,8 +90,9 @@
         if (Sync.offline || m.t !== 'dati') return;
         if (m.cosa === 'profili') Shell.persone = await D.profilo.leggi();
         if (!Shell.doc && (m.cosa === 'documenti' || m.cosa === 'membri') && Shell.rotta().r === '') Shell.disegna();
-        if (Shell.doc && m.cosa === 'membri' && m.doc === Shell.doc.id) Shell.ricontrollaRuolo();
+        if (Shell.doc && !Shell.ospite && m.cosa === 'membri' && m.doc === Shell.doc.id) Shell.ricontrollaRuolo();
         if (m.cosa === 'sessioni' && Shell.suSessioni) Shell.suSessioni();
+        if (Shell.ospite && Shell.doc && (m.cosa === 'lettura' || m.cosa === 'membri' || m.cosa === 'documenti') && (!m.doc || m.doc === Shell.doc.id)) Shell.ricontrollaLettura();
       });
       addEventListener('hashchange', () => Shell.disegna());
       addEventListener('beforeunload', () => Pres.esci());
@@ -192,16 +198,30 @@
     rotta() { const h = (location.hash || '').replace(/^#\/?/, '').split('/'); return { r: h[0] || '', id: h[1] || '' }; },
     vai(h) { location.hash = '#/' + (h || ''); },
     /* gli identificativi arrivano anche dai dati condivisi: si guarda solo ciò che l'elenco contiene davvero */
-    nome(id) { const p = Object.prototype.hasOwnProperty.call(Shell.persone, id) ? Shell.persone[id] : null; return p ? (p.nome || p.email || 'Utente') : 'Utente'; },
+    nome(id) { const p = Object.prototype.hasOwnProperty.call(Shell.persone, id) ? Shell.persone[id] : null; return p ? (p.nome || breve(p.email) || 'Utente') : 'Utente'; },
+    /* che cosa si può fare su un documento (quello aperto, se non è indicato): { ruolo, ospite, titolare, admin, legge, modifica, commenta, esporta, invita }.
+       È l'unico punto in cui guscio e app lo chiedono, invece di confrontare il ruolo a mano */
+    permessi(d) { return D.permessi(d || Shell.doc); },
     profiloDi(id) { return Object.prototype.hasOwnProperty.call(Shell.persone, id) ? Shell.persone[id] : { id, nome: '?' }; },
 
     async disegna() {
       UI.chiudiPop();
-      const root = U.$('#app'), rt = Shell.rotta();
+      const root = U.$('#app'), rt = Shell.rotta(), o = Shell.ospite;
       if (rt.r === 'passa') return Shell.passaggio(prendiPassa());
-      if (Shell.vista && (rt.r !== 'd' || !Shell.doc || rt.id !== Shell.doc.id)) { try { Shell.vista.chiudi && Shell.vista.chiudi(); } catch (e) { console.error(e); } Shell.vista = null; Shell.doc = null; Pres.esci(); }
+      /* chi sta leggendo con un link resta dov'è finché l'indirizzo è lo stesso */
+      if (o && Shell.vista && ((rt.r === 'leggi' && !o.invito && rt.id === o.codice) || (rt.r === 'invito' && rt.id === o.invito))) return;
+      if (Shell.vista && (o || rt.r !== 'd' || !Shell.doc || rt.id !== Shell.doc.id)) { try { Shell.vista.chiudi && Shell.vista.chiudi(); } catch (e) { console.error(e); } Shell.vista = null; Shell.doc = null; Pres.esci(); }
+      if (o) { D.ospite.esci(); Shell.ospite = null; Shell.doc = null; Shell.persone = Shell.utente ? await D.profilo.leggi() : {}; }
+      /* link di lettura e link dell'email d'invito: si aprono anche senza conto */
+      if (rt.r === 'leggi' && rt.id) return Shell.daLink(root, rt.id, null);
+      if (rt.r === 'invito' && rt.id) {
+        let info = null; try { info = await D.invito.leggi(rt.id); } catch (e) { if (e.codice !== 'link') return Shell.schermo(root, 'Il link non si apre', e.message || 'Riprova tra poco.', [{ testo: 'Riprova', fai: () => Shell.disegna() }]); }
+        if (info) return Shell.daLink(root, info.lettura ? info.codiceLettura : null, { token: rt.id, info });
+        /* non è un invito via email: può essere un link con ruolo creato prima che avessero la loro rotta */
+        rt.r = 'link';
+      }
       if (!Shell.utente) {
-        if (rt.r === 'invito') { try { sessionStorage.setItem('np:invito', rt.id); } catch (e) { /* */ } }
+        if (rt.r === 'link') { try { sessionStorage.setItem('np:invito', rt.id); } catch (e) { /* */ } }
         if (rt.r === 'accesso' && rt.id) {
           /* con il server il link non agisce alla sola apertura: serve un gesto, così né un programma che legge la posta né un link ricevuto da altri fanno entrare da soli */
           let resta = mem(localStorage, 'np:resta') !== '0';
@@ -212,7 +232,8 @@
         return Shell.accesso(root, err, nota);
       }
       if (rt.r === 'accesso') return Shell.vai('');
-      if (rt.r === 'invito') {
+      /* link con ruolo: chi lo apre entra tra i collaboratori con quel ruolo */
+      if (rt.r === 'link') {
         if (D.modo !== 'prova' && !(await UI.conferma('Unirti al documento?', 'Con questo link entri tra i collaboratori di un documento: gli altri vedranno il tuo nome.', 'Unisciti'))) return Shell.vai('');
         try { const doc = await D.condivisione.usaLink(rt.id); UI.toast('Sei stato aggiunto al documento'); return Shell.vai('d/' + doc); } catch (e) { UI.errore(e); return Shell.vai(''); }
       }
@@ -228,19 +249,98 @@
         return;
       }
       Shell.barra();
+      if (rt.r === 'gestione') { if (Shell.utente.master) return Shell.gestione(U.$('#vista')); return Shell.vai(''); }
       const pag = Shell.cfg.pagine && Shell.cfg.pagine[rt.id];
       if (rt.r === 'p' && pag) return pag.disegna(U.$('#vista'), Shell);
       return Shell.home(U.$('#vista'));
     },
+    /* schermata a tutta pagina, con il marchio, per ciò che va detto fuori dall'app: un link che non vale più, un invito da accettare */
+    schermo(root, titolo, testo, azioni, sotto) {
+      const c = Shell.cfg;
+      root.innerHTML = '<div class="accesso"><div class="acard" role="status"><div class="abrand">' + c.logo + '<span class="abt"><b class="wm">' + esc(c.nome) + '</b><small><b>nautargo</b></small></span></div>' +
+        '<h2 class="apasso">' + esc(titolo) + '</h2><p class="muted">' + esc(testo) + '</p>' + (sotto || '') + '<div class="azioni sx">' + (azioni || []).map((a, i) => (a.href ? '<a class="btn' + (i ? '' : ' pri') + '" href="' + esc(a.href) + '">' + esc(a.testo) + '</a>' : '<button class="btn' + (i ? '' : ' pri') + '" data-i="' + i + '">' + esc(a.testo) + '</button>')).join('') + '</div></div></div>';
+      UI.posaStriscia(); if (N.Avvio) N.Avvio.barra();
+      root.querySelector('.azioni').onclick = (e) => { const b = e.target.closest('[data-i]'); if (b) azioni[+b.dataset.i].fai(); };
+    },
+    /* lettura con il link (ospite): il documento in sola lettura, anche senza conto. `codice` è il codice di lettura; `inv` c'è se si
+       arriva dal link di un invito via email ({ token, info }). Codice e token restano nell'indirizzo, così la pagina si può ricaricare:
+       sono già nel link che la persona ha ricevuto, e in memoria non diventano mai una sessione */
+    async daLink(root, codice, inv) {
+      const c = Shell.cfg, info = inv && inv.info, altrove = (app, coda) => (app && app !== c.app && Shell.indirizzo(app) ? Shell.indirizzo(app) + '/#/' + coda : '');
+      if (info) {
+        const la = altrove(info.app, 'invito/' + inv.token); if (la) return Shell.schermo(root, 'Questo invito è per ' + info.app, '"' + info.titolo + '" si apre con ' + info.app + '.', [{ testo: 'Apri in ' + info.app, href: la }]);
+        /* chi è già dentro con il conto invitato va dritto al documento */
+        if (Shell.utente) { try { await D.documenti.apri(info.documento); return Shell.vai('d/' + info.documento); } catch (e) { /* con questo conto non è tra i collaboratori: legge come ospite */ } }
+        /* lettura spenta: solo titolo, chi invita e "Accedi per modificare" */
+        if (!codice) return Shell.schermo(root, info.da.nome + ' ti ha invitato a "' + info.titolo + '"', 'Sei stato invitato come ' + UI.ruolo(info.ruolo) + '. Per aprire il documento accedi con l\'indirizzo a cui è arrivato l\'invito (' + info.email + ').', [{ testo: 'Accedi per modificare', fai: () => Shell.accediInvito(inv.token, info) }]);
+      }
+      let d = null;
+      try { d = info ? await D.ospite.entraIn(codice, info.documento) : await D.ospite.entra(codice); }
+      catch (e) {
+        if (e.codice === 'rete') return Shell.schermo(root, 'Il link non si apre', e.message, [{ testo: 'Riprova', fai: () => Shell.disegna() }]);
+        return Shell.schermo(root, 'Questo link non vale più', 'Chi lo ha creato può averlo ritirato, oppure la lettura con il link è stata spenta o è scaduta. Chiedi un link nuovo a chi te lo ha mandato.', info ? [{ testo: 'Accedi per modificare', fai: () => Shell.accediInvito(inv.token, info) }] : [{ testo: Shell.utente ? 'Vai alla pagina iniziale' : 'Vai all\'accesso', fai: () => Shell.vai('') }]);
+      }
+      const la = altrove(d.app, 'leggi/' + codice); if (la) { D.ospite.esci(); return Shell.schermo(root, 'Questo link è per ' + d.app, '"' + d.titolo + '" si apre con ' + d.app + '.', [{ testo: 'Apri in ' + d.app, href: la }]); }
+      Shell.ospite = { codice, invito: inv ? inv.token : null, info: info || null }; Shell.doc = d;
+      try { Shell.persone = await D.profilo.leggi(); } catch (e) { Shell.persone = {}; }
+      root.innerHTML = '<div class="guscio"><header class="top" id="top"></header><main class="vista" id="vista"></main></div>'; UI.posaStriscia();
+      Shell.barra(); Pres.entra(d.id);
+      try { Shell.vista = await c.apri(d, U.$('#vista'), Shell); } catch (e) { console.error(e); U.$('#vista').innerHTML = '<div class="vuoto"><p>Non è stato possibile aprire il documento.</p><p class="muted small">' + esc(e.message) + '</p></div>'; }
+    },
+    /* il link di lettura è caduto mentre lo si stava usando (lettura spenta, link revocato o scaduto, invito ritirato) */
+    async ricontrollaLettura() {
+      const o = Shell.ospite; if (!o || !Shell.doc) return;
+      try { await D.documenti.apri(Shell.doc.id); } catch (e) { if (e.codice === 'rete') return; try { Shell.vista && Shell.vista.chiudi && Shell.vista.chiudi(); } catch (x) { console.error(x); } Shell.vista = null; Shell.doc = null; Pres.esci(); D.ospite.esci(); Shell.ospite = null; return Shell.daLink(U.$('#app'), o.codice, o.invito ? { token: o.invito, info: o.info } : null); }
+    },
+    /* "Accedi per modificare", dal link di un invito: il codice parte verso l'indirizzo invitato (qui si vede mascherato), poi nome e
+       password come in ogni primo accesso, e si apre il documento */
+    accediInvito(token, info) {
+      const prova = D.modo === 'prova', mitt = (N.CONFIG || {}).mittente || 'noreply@nautargo.com'; let resta = mem(localStorage, 'np:resta') !== '0', conto = null;
+      const w = UI.modale('<h2>Accedi per modificare</h2><div data-passo></div>', { classe: 'stretta', chiusa: () => clearInterval(conto) }), passo = w.el.querySelector('[data-passo]');
+      const primo = (msg) => {
+        passo.innerHTML = '<form class="col fpw"><p>Per entrare in "' + esc(info.titolo) + '" come ' + esc(UI.ruolo(info.ruolo)) + ' mandiamo un codice di 6 cifre a <b>' + esc(info.email) + '</b>, l\'indirizzo a cui è arrivato l\'invito. Parte da ' + esc(mitt) + '.</p>' +
+          '<label class="sw"><input type="checkbox" name="resta"' + (resta ? ' checked' : '') + '><span>Resta collegato</span></label><p class="aerr" role="alert"' + (msg ? '' : ' hidden') + '>' + esc(msg || '') + '</p><p class="vh" role="status"></p><div class="azioni"><button type="button" class="btn" data-x>Annulla</button><button class="btn pri" data-ok>Manda il codice</button></div></form>';
+        const f = passo.querySelector('form'); f.resta.onchange = () => { resta = f.resta.checked; mem(localStorage, 'np:resta', resta ? '1' : '0'); };
+        f.onsubmit = (e) => { e.preventDefault(); if (f.dataset.occupato) return; lavoro(f.querySelector('[data-ok]'), 'Invio in corso...', async () => { try { secondo(await D.invito.codice(token)); } catch (er) { if (er.codice === 'attesa') secondo({ attesaSec: er.attesa }, er.message); else primo(er.message); } }); };
+      };
+      const secondo = (r, msg) => {
+        passo.innerHTML = '<form class="col gap"><p>Abbiamo mandato il codice a <b>' + esc(info.email) + '</b>. Se non lo trovi, controlla Spam o Promozioni.</p>' +
+          (prova && r.codiceProva ? '<div class="nota">Modalità prova: l\'email non parte. Il codice è <b class="mono">' + esc(r.codiceProva) + '</b>.<div class="riga"><button type="button" class="btn sm" data-inserisci>Inserisci il codice</button></div></div>' : '') +
+          '<div class="campo"><label for="i-cod">Codice di 6 cifre</label><input id="i-cod" name="c" inputmode="numeric" autocomplete="one-time-code" maxlength="6" class="mono codice" required></div><button class="btn pri largo">Entra</button><button type="button" class="btn link" data-di-nuovo disabled></button></form>';
+        const f = passo.querySelector('form'), bn = f.querySelector('[data-di-nuovo]'); let resto = r.attesaSec || 60, inVolo = false;
+        const disegnaConto = () => { if (resto > 0) { bn.disabled = true; bn.textContent = 'Invia di nuovo tra ' + resto + ' s'; } else { bn.disabled = false; bn.textContent = 'Invia di nuovo'; clearInterval(conto); } };
+        disegnaConto(); clearInterval(conto); conto = setInterval(() => { resto--; disegnaConto(); }, 1000); vivo(f); f.c.focus(); if (msg) errCampo(f.c, msg);
+        const invia = async () => {
+          if (inVolo) return; inVolo = true; let x = null;
+          try { x = await D.invito.entra(token, f.c.value, null, resta); } catch (er) { if (/Troppi|scaduto|Nessun/.test(er.message)) { resto = 0; disegnaConto(); } errCampo(f.c, er.message); inVolo = false; return; }
+          clearInterval(conto); w.chiudi(); Shell.entrato(x.profilo, { daCodice: true, poi: 'd/' + x.documento });
+        };
+        f.c.oninput = () => { f.c.value = f.c.value.replace(/\D/g, '').slice(0, 6); if (f.c.value.length === 6) invia(); };
+        f.onsubmit = (e) => { e.preventDefault(); invia(); };
+        const bi = f.querySelector('[data-inserisci]'); if (bi) bi.onclick = () => { f.c.value = r.codiceProva; invia(); };
+        bn.onclick = async () => { bn.disabled = true; try { secondo(await D.invito.codice(token)); } catch (er) { if (er.codice === 'attesa') { resto = er.attesa; disegnaConto(); } else errCampo(f.c, er.message); } };
+      };
+      primo();
+    },
 
     /* barra superiore: marchio a sinistra; a destra stato, condivisione, ingranaggio (l'unica strada per le Impostazioni) e profilo */
     barra() {
-      const c = Shell.cfg, u = Shell.utente, d = Shell.doc, top = U.$('#top');
+      const c = Shell.cfg, u = Shell.utente, d = Shell.doc, top = U.$('#top'), P = Shell.permessi(d), o = Shell.ospite;
+      const marchio = '<a class="brand" href="#/" title="' + (o && !u ? 'Vai all\'accesso' : 'Pagina iniziale') + '">' + c.logo + '<span class="bt"><b class="wm">' + esc(c.nome) + '</b><small><b>nautargo</b></small></span></a>';
+      /* chi legge con un link ha una barra ridotta: marchio, titolo, "Sola lettura" e, se è arrivato da un invito, "Accedi per modificare" */
+      if (o) {
+        top.className = 'top doc osp';
+        top.innerHTML = marchio + (c.titoloInVista ? '' : '<span class="sep">/</span><span class="titolo">' + esc(d.titolo) + '</span>') + '<span class="chip ruolo">' + ico('eye') + 'Sola lettura</span><span class="sp"></span><span class="pres" id="pres"></span>' +
+          (o.invito ? '<button class="btn sm pri" data-c="accedi">Accedi per modificare</button>' : u ? '' : '<a class="btn sm" href="#/">Accedi</a>');
+        Shell.disegnaPres(); if (N.Avvio) N.Avvio.barra();
+        top.onclick = (e) => { if (e.target.closest('[data-c=accedi]')) Shell.accediInvito(o.invito, o.info); };
+        return;
+      }
       const pos = Shell.posizioni(), manca = Shell.passwordManca();
-      top.classList.toggle('doc', !!d); top.classList.toggle('consel', pos.length === 2);
-      top.innerHTML = '<a class="brand" href="#/" title="Pagina iniziale">' + c.logo + '<span class="bt"><b class="wm">' + esc(c.nome) + '</b><small><b>nautargo</b></small></span></a>' +
+      top.className = 'top' + (d ? ' doc' : '') + (pos.length === 2 ? ' consel' : '');
+      top.innerHTML = marchio +
         (pos.length > 1 ? '<nav class="selapp' + (pos.length > 2 ? ' largo' : '') + '" id="selapp" aria-label="Cambia app">' + pos.map((p) => '<a href="' + esc(p.vista ? '#/p/' + p.vista : Shell.posAttiva(p) ? '#/' : Shell.indirizzo(p.app) + '/') + '" data-pos="' + esc(p.id) + '"' + (Shell.posAttiva(p) ? ' aria-current="page"' : '') + '>' + esc(p.nome) + '</a>').join('') + '</nav>' : '') +
-        (d && !c.titoloInVista ? '<span class="sep">/</span><button class="titolo" data-c="rinomina" title="' + (d.ruolo === 'lettore' ? '' : 'Rinomina') + '"' + (d.ruolo === 'lettore' ? ' disabled' : '') + '>' + esc(d.titolo) + '</button><span class="chip ruolo">' + UI.ruolo(d.ruolo) + '</span>' : '') +
+        (d && !c.titoloInVista ? '<span class="sep">/</span><button class="titolo" data-c="rinomina" title="' + (P.modifica ? 'Rinomina' : '') + '"' + (P.modifica ? '' : ' disabled') + '>' + esc(d.titolo) + '</button><span class="chip ruolo">' + UI.ruolo(d.ruolo) + (d.titolare ? ', titolare' : '') + '</span>' : '') +
         '<span class="sp"></span><span class="pres" id="pres"></span><button class="stato" id="stato" data-pop data-c="stato"></button>' +
         (d ? '<button class="btn sm" data-c="condividi" aria-label="Condividi">' + ico('share') + '<span class="solo-l">Condividi</span></button>' : '') +
         '<button class="ib0 ing" id="ing" data-c="impostazioni">' + ico('gear') + '</button>' +
@@ -284,7 +384,7 @@
     /* promemoria di backup: un puntino sull'ingranaggio quando l'ultimo backup (o, se non c'è, il documento più vecchio) ha più di 7 giorni */
     async promemoria(docs) {
       try {
-        const c = Shell.cfg, miei = (docs || await D.documenti.elenca(c.app)).filter((d) => d.ruolo === 'proprietario' && !d.eliminato);
+        const c = Shell.cfg, miei = (docs || await D.documenti.elenca(c.app)).filter((d) => d.titolare && !d.eliminato);
         Shell.ultimoBackup = (await D.backup.ultimo(c.app)) || null;
         const da = Shell.ultimoBackup || miei.map((d) => d.creato).filter(Boolean).sort()[0];
         Shell.backupDaFare = !!(miei.length && da && Date.now() - new Date(da).getTime() > GIORNI_BACKUP * 86400000);
@@ -302,7 +402,7 @@
     },
     disegnaPres() {
       const el = U.$('#pres'); if (!el) return;
-      const p = Pres.persone(); el.innerHTML = p.slice(0, 4).map((x) => '<span class="pav" title="' + esc(x.nome) + ' sta guardando">' + UI.avatar(x, 26) + '</span>').join('') + (p.length > 4 ? '<span class="chip">+' + (p.length - 4) + '</span>' : '');
+      const p = Pres.persone(), o = Shell.ospite ? 0 : Pres.ospiti(); el.innerHTML = (o ? '<span class="chip osp" title="Persone che leggono con il link, senza conto">' + ico('eye') + o + '</span>' : '') + p.slice(0, 4).map((x) => '<span class="pav" title="' + esc(x.nome) + ' sta guardando">' + UI.avatar(x, 26) + '</span>').join('') + (p.length > 4 ? '<span class="chip">+' + (p.length - 4) + '</span>' : '');
     },
     popStato(b) {
       const p = UI.pop(b, '<div class="pstato"><p class="ey">Sincronizzazione ' + Shell.i('sincronizzazione') + '</p><p>' + (Sync.offline ? 'Sei offline: le modifiche restano in coda e partono al rientro.' : Sync.attesa ? 'Ci sono modifiche in coda, in invio.' : 'Tutte le modifiche sono salvate.') + '</p>' +
@@ -317,6 +417,7 @@
         { testo: (u.nome || u.email), ico: 'user', fai: () => Shell.profilo() },
         Shell.passwordManca() ? { testo: 'Imposta una password', ico: 'key', punto: true, fai: () => Shell.password() } : null,
         { testo: 'Rubrica', ico: 'book', fai: () => Shell.rubrica() },
+        u.master ? { testo: 'Gestione piattaforma', ico: 'shield', fai: () => Shell.vai('gestione') } : null,
         altre.length ? '-' : null].concat(altre.map((p) => ({ testo: 'Vai a ' + p.nome, ico: 'flip', fai: () => Shell.cambiaApp(p) })), [
         '-',
         D.modo === 'prova' ? { testo: 'Cambia utente (prova)', ico: 'users', fai: async () => { await D.accesso.esci(); Shell.utente = null; Shell.archivio(); Shell.vai(''); Shell.disegna(); } }
@@ -334,7 +435,7 @@
     /* eliminazione del conto: definitiva, chiede di riscrivere l'email */
     eliminaConto() {
       const u = Shell.utente;
-      const w = UI.modale('<h2>Elimina il conto</h2><p class="muted">Vengono cancellati per sempre il tuo profilo, la rubrica e tutti i documenti di cui sei proprietario, in ogni app <b>nautargo</b> che usa questo accesso. I documenti degli altri restano, senza di te. Non si può annullare: se ti serve una copia, scarica prima un backup.</p>' +
+      const w = UI.modale('<h2>Elimina il conto</h2><p class="muted">Vengono cancellati per sempre il tuo profilo, la rubrica e i documenti di cui sei titolare, in ogni app <b>nautargo</b> che usa questo accesso. Un tuo documento che ha altri Admin non si cancella: passa all\'Admin presente da più tempo. I documenti degli altri restano, senza di te. Non si può annullare: se ti serve una copia, scarica prima un backup.</p>' +
         '<label class="campo"><span>Per confermare scrivi la tua email</span><input name="email" type="email" autocomplete="off" placeholder="' + esc(u.email) + '"></label><div class="azioni"><button class="btn" data-x>Annulla</button><button class="btn pericolo" data-si>Elimina il conto</button></div>', { classe: 'stretta' });
       w.el.querySelector('[data-si]').onclick = async () => {
         try { await D.profilo.elimina(w.el.querySelector('[name=email]').value); } catch (e) { return UI.errore(e); }
@@ -350,13 +451,15 @@
        (opz.daCodice), se il conto non ha una password, il flusso mostra il passo "Imposta una password": dopo il nome, per un conto nuovo.
        Con "Più tardi" si prosegue e su questo dispositivo il passo non torna: resta il promemoria nel menu finché la password manca */
     async entrato(p, opz) {
+      if (Shell.ospite) { try { Shell.vista && Shell.vista.chiudi && Shell.vista.chiudi(); } catch (e) { console.error(e); } Shell.vista = null; Shell.doc = null; Pres.esci(); D.ospite.esci(); Shell.ospite = null; }
       Shell.utente = p; Shell.persone = await D.profilo.leggi(); Shell.tema(); Shell.archivio();
       try { if (p.email && !p.prova) localStorage.setItem('np:ultimaEmail', p.email); } catch (e) { /* */ }
       try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) { /* */ }
       if (!p.nome) { const n = await UI.chiedi('Come ti chiami?', '', 'Nome visibile ai collaboratori'); if (n) { Shell.utente = await D.profilo.salva({ nome: n }); Shell.persone = await D.profilo.leggi(); } } /* il nome appena scelto vale subito anche tra le persone: autore, avatar */
       if (opz && opz.daCodice && Shell.passwordManca() && !mem(localStorage, 'np:pwdopo:' + Shell.utente.id)) await Shell.passoPassword();
       let inv = null; try { inv = sessionStorage.getItem('np:invito'); sessionStorage.removeItem('np:invito'); } catch (e) { /* */ }
-      if (inv) Shell.vai('invito/' + inv); else if (Shell.rotta().r === 'accesso') Shell.vai(''); else Shell.disegna();
+      const qui = Shell.rotta();
+      if (opz && opz.poi) { if (location.hash === '#/' + opz.poi) Shell.disegna(); else Shell.vai(opz.poi); } else if (inv) Shell.vai('link/' + inv); else if (qui.r === 'accesso') Shell.vai(''); else Shell.disegna();
     },
 
     /* accesso: una sola schermata con email, password e "Resta collegato", più il codice via email, con cui nasce il conto e che resta
@@ -518,9 +621,10 @@
     async home(el) {
       const c = Shell.cfg, u = Shell.utente;
       const docs = await D.documenti.elenca(c.app);
-      const miei = docs.filter((d) => d.ruolo === 'proprietario' && !d.eliminato), cond = docs.filter((d) => d.ruolo !== 'proprietario' && !d.eliminato), cest = docs.filter((d) => d.eliminato && d.ruolo === 'proprietario');
-      const scheda = (d) => '<a class="dcard" data-doc="' + d.id + '" href="#/d/' + d.id + '"><span class="dico">' + c.icoDoc + '</span><span class="dtx"><b>' + esc(d.titolo) + '</b><small class="muted">' + esc(U.fa(d.modificato)) + (d.ruolo !== 'proprietario' ? ' - di ' + esc(Shell.nome(d.proprietario)) : '') + '</small></span>' +
-        '<span class="dmem">' + d.membri.slice(0, 3).map((m) => UI.avatar(Shell.profiloDi(m), 22)).join('') + '</span>' + (d.ruolo !== 'proprietario' ? '<span class="chip">' + UI.ruolo(d.ruolo) + '</span>' : '') +
+      /* "Tue": i documenti di cui si è Admin; quelli di cui non si è titolare lo dicono (di chi sono, e l'etichetta Admin). Nel cestino: gli Admin ripristinano, solo il titolare elimina per sempre */
+      const miei = docs.filter((d) => d.ruolo === 'admin' && !d.eliminato), cond = docs.filter((d) => d.ruolo !== 'admin' && !d.eliminato), cest = docs.filter((d) => d.eliminato && d.ruolo === 'admin');
+      const scheda = (d) => '<a class="dcard" data-doc="' + d.id + '" href="#/d/' + d.id + '"><span class="dico">' + c.icoDoc + '</span><span class="dtx"><b>' + esc(d.titolo) + '</b><small class="muted">' + esc(U.fa(d.modificato)) + (d.titolare ? '' : ' - di ' + esc(Shell.nome(d.proprietario))) + '</small></span>' +
+        '<span class="dmem">' + d.membri.slice(0, 3).map((m) => UI.avatar(Shell.profiloDi(m), 22)).join('') + '</span>' + (d.titolare ? '' : '<span class="chip">' + UI.ruolo(d.ruolo) + '</span>') +
         '<button class="ib0" data-pop data-m="' + d.id + '" aria-label="Azioni">' + ico('menu') + '</button></a>';
       /* pagina iniziale del tutto vuota (nessun documento proprio o condiviso fuori dal cestino): porta la classe "vuota" e, se l'app
          dichiara un suo benvenuto (cfg.benvenuto), le sezioni vuote non si disegnano: al loro posto c'è ciò che l'app mette con decoraHome */
@@ -529,7 +633,7 @@
         '<div class="hhead"><div><p class="ey">Ciao ' + esc((u.nome || '').split(' ')[0] || '') + '</p><h1>' + esc(c.titoloHome) + ' ' + Shell.i(c.aiutoHome || '') + '</h1></div><div class="acts">' + (c.azioniHome || '') + '<button class="btn pri" data-c="nuovo">' + ico('plus') + esc(c.nuovo) + '</button></div></div>' +
         '<div id="intro-home"></div>' + (sezioni ? '<section><h2 class="sez">Tue <span class="cnt">' + miei.length + '</span></h2>' + (miei.length ? '<div class="dlist" data-l="mie">' + miei.map(scheda).join('') + '</div>' : '<p class="vuoto muted">' + esc(c.vuoto) + '</p>') + '</section>' +
         '<section><h2 class="sez">Condivise con te <span class="cnt">' + cond.length + '</span></h2>' + (cond.length ? '<div class="dlist" data-l="condivise">' + cond.map(scheda).join('') + '</div>' : '<p class="vuoto muted">Quando qualcuno ti invita, il documento compare qui.</p>') + '</section>' : '') +
-        (cest.length ? '<details class="cest"><summary>' + ico('trash') + 'Cestino (' + cest.length + ')</summary><div class="dlist" data-l="cestino">' + cest.map((d) => '<div class="dcard off"><span class="dico">' + c.icoDoc + '</span><span class="dtx"><b>' + esc(d.titolo) + '</b><small class="muted">eliminato ' + esc(U.fa(d.eliminato)) + '</small></span><button class="btn sm" data-r="' + esc(d.id) + '">' + ico('undo') + 'Ripristina</button><button class="ib0" data-dd="' + esc(d.id) + '" aria-label="Elimina per sempre" title="Elimina per sempre">' + ico('trash') + '</button></div>').join('') + '</div></details>' : '') +
+        (cest.length ? '<details class="cest"><summary>' + ico('trash') + 'Cestino (' + cest.length + ')</summary><div class="dlist" data-l="cestino">' + cest.map((d) => '<div class="dcard off"><span class="dico">' + c.icoDoc + '</span><span class="dtx"><b>' + esc(d.titolo) + '</b><small class="muted">eliminato ' + esc(U.fa(d.eliminato)) + '</small></span><button class="btn sm" data-r="' + esc(d.id) + '">' + ico('undo') + 'Ripristina</button>' + (d.titolare ? '<button class="ib0" data-dd="' + esc(d.id) + '" aria-label="Elimina per sempre" title="Elimina per sempre">' + ico('trash') + '</button>' : '') + '</div>').join('') + '</div></details>' : '') +
         '</div>';
       U.$$('[data-l]', el).forEach((l) => UI.accorcia(l, PRIMI, 'home-' + l.dataset.l));
       if (c.introHome) c.introHome(U.$('#intro-home', el), Shell);
@@ -542,13 +646,15 @@
           try { await D.documenti.distruggi(d.id); UI.toast('Documento eliminato per sempre'); } catch (er) { UI.errore(er); } Shell.disegna(); return;
         }
         if (m) { e.preventDefault(); const d = docs.find((x) => x.id === m.dataset.m); const voci = [{ testo: 'Apri', ico: 'chev', fai: () => Shell.vai('d/' + d.id) }];
-          if (d.ruolo !== 'lettore') voci.push({ testo: 'Rinomina', ico: 'edit', fai: () => Shell.rinomina(d) });
-          if (d.ruolo === 'proprietario') voci.push({ testo: 'Condividi', ico: 'share', fai: () => Shell.condividi(d) }, '-', { testo: 'Sposta nel cestino', ico: 'trash', pericolo: true, fai: async () => {
+          const P = Shell.permessi(d);
+          if (P.modifica) voci.push({ testo: 'Rinomina', ico: 'edit', fai: () => Shell.rinomina(d) });
+          voci.push({ testo: P.invita ? 'Condividi' : 'Persone', ico: 'share', fai: () => Shell.condividi(d) });
+          if (P.admin) voci.push('-', { testo: 'Sposta nel cestino', ico: 'trash', pericolo: true, fai: async () => {
             try { await D.documenti.elimina(d.id); UI.toast('Spostato nel cestino', '', { testo: 'Annulla', fai: async () => { try { await D.documenti.ripristina(d.id); } catch (er) { UI.errore(er); } Shell.disegna(); } }); } catch (er) { UI.errore(er); }
             Shell.disegna();
           } });
-          if (d.ruolo !== 'proprietario') voci.push('-', { testo: 'Esci dal documento', ico: 'out', pericolo: true, fai: async () => {
-            if (!(await UI.conferma('Uscire dal documento?', 'Non vedrai più "' + d.titolo + '". Per rientrare servirà un nuovo invito del proprietario.', 'Esci dal documento', true))) return;
+          if (!d.titolare) voci.push('-', { testo: 'Esci dal documento', ico: 'out', pericolo: true, fai: async () => {
+            if (!(await UI.conferma('Uscire dal documento?', 'Non vedrai più "' + d.titolo + '". Per rientrare servirà un nuovo invito.', 'Esci dal documento', true))) return;
             try { await D.condivisione.esci(d.id); UI.toast('Sei uscito dal documento'); } catch (er) { UI.errore(er); } Shell.disegna();
           } });
           UI.menu(m, voci); return; }
@@ -679,40 +785,128 @@
       });
     },
 
-    /* condivisione (punto 166): membri e ruoli, invito da rubrica, link con ruolo e scadenza */
-    async condividi(d) {
-      const prop = d.ruolo === 'proprietario';
-      const w = UI.modale('<h2>Condividi "' + esc(d.titolo) + '" ' + Shell.i('condivisione') + '</h2><div id="cmem" class="plist2"></div>' +
-        (prop ? '<h3 class="h3">Invita dalla rubrica</h3><form class="riga" id="cinv"><select name="email" aria-label="Contatto" required></select><select name="ruolo" aria-label="Ruolo"><option value="editor">Editor</option><option value="lettore">Lettore</option></select><button class="btn pri">Invita</button></form>' +
-          '<h3 class="h3">Link di invito</h3><form class="riga" id="clink"><select name="ruolo" aria-label="Ruolo del link"><option value="lettore">Lettore</option><option value="editor">Editor</option></select><select name="giorni" aria-label="Scadenza"><option value="7">Scade tra 7 giorni</option><option value="30">Scade tra 30 giorni</option><option value="0">Senza scadenza</option></select><button class="btn">' + ico('link') + 'Crea link</button></form><div id="clinks"></div>' : '<p class="muted small">Solo il proprietario gestisce inviti e ruoli.</p>'), { classe: 'media' });
+    /* condivisione: persone e ruoli, inviti via email, lettura con il link, link con ruolo, attività di gestione. Ognuno vede solo ciò che
+       può fare: l'Admin tutto, l'Editor invita come Editor o Lettore e ritira i propri inviti, il Lettore vede le persone. Il titolare (e il
+       master, che arriva qui da "Gestione piattaforma" con opz.master) in più cambia il ruolo degli Admin, li toglie e cede il documento */
+    async condividi(d, opz) {
+      const master = !!(opz && opz.master), P = Shell.permessi(d), admin = P.admin || master, capo = !!d.titolare || master, invita = P.invita || master, io = Shell.utente, prova = D.modo === 'prova';
+      const base = d.app && d.app !== Shell.cfg.app && Shell.indirizzo(d.app) ? Shell.indirizzo(d.app) + '/' : location.href.split('#')[0], mitt = (N.CONFIG || {}).mittente || 'noreply@nautargo.com';
+      const ruoli = (scelto, conAdmin) => (conAdmin ? ['admin', 'editor', 'lettore'] : ['editor', 'lettore']).map((r) => '<option value="' + r + '"' + (r === scelto ? ' selected' : '') + '>' + UI.ruolo(r) + '</option>').join('');
+      const sez = (id, titolo, corpo) => '<details class="sezione" data-s="' + id + '"><summary><span>' + titolo + '</span><small data-r="' + id + '"></small>' + ico('chevd') + '</summary><div class="sez-c">' + corpo + '</div></details>';
+      const w = UI.modale('<h2>' + (invita ? 'Condividi' : 'Persone di') + ' "' + esc(d.titolo) + '" ' + Shell.i('condivisione') + '</h2>' +
+        (invita ? '<form class="riga" id="cinv"><input name="email" type="email" list="crub" autocomplete="off" placeholder="Email o nome dalla rubrica" aria-label="Email, o nome di un contatto della rubrica" required><datalist id="crub"></datalist><select name="ruolo" aria-label="Ruolo">' + ruoli('editor', admin) + '</select><button class="btn pri">Invita</button></form>' +
+          '<p class="muted small cnota">Parte un\'email da ' + esc(mitt) + ' con il link al documento' + (d.lettura === false ? '' : ': chi la riceve può leggerlo subito') + ', e per modificarlo accede con quell\'indirizzo. ' + Shell.i('inviti') + '</p>' : '<p class="muted small">Invitano gli Admin e gli Editor del documento.</p>') +
+        '<h3 class="h3">Persone</h3><div id="cmem" class="plist2"></div><div id="catt"></div>' +
+        (admin ? '<div class="psez">' + sez('lettura', 'Lettura con il link ' + Shell.i('lettura'), '<label class="sw"><input type="checkbox" name="lettura"><span>Chi ha un link può leggere senza accedere</span></label><form class="riga" id="clett"><select name="giorni" aria-label="Scadenza del link di lettura"><option value="7">Scade tra 7 giorni</option><option value="30">Scade tra 30 giorni</option><option value="0">Senza scadenza</option></select><button class="btn">' + ico('link') + 'Crea link di lettura</button></form><div id="clinkl"></div>') +
+          sez('link', 'Link con ruolo', '<p class="muted small">Chi apre il link e accede entra nel documento con quel ruolo.</p><form class="riga" id="clink"><select name="ruolo" aria-label="Ruolo del link"><option value="lettore">Lettore</option><option value="editor">Editor</option></select><select name="giorni" aria-label="Scadenza"><option value="7">Scade tra 7 giorni</option><option value="30">Scade tra 30 giorni</option><option value="0">Senza scadenza</option></select><button class="btn">' + ico('link') + 'Crea link</button></form><div id="clinks"></div>') +
+          (capo ? sez('cedi', 'Cedi il documento ' + Shell.i('cessione'), '<p class="muted small">Il titolare è l\'Admin sul cui spazio conta il documento: solo lui lo elimina per sempre, cambia o toglie gli altri Admin e lo cede.</p><form class="riga" id="ccedi"><select name="utente" aria-label="Nuovo titolare" required></select><button class="btn">Cedi il documento</button></form>') : '') +
+          sez('registro', 'Attività di gestione', '<div id="creg" class="creg"><p class="muted small">Un momento...</p></div>') + '</div>' : ''), { classe: 'media' });
       let mem = [];
+      const quando = (iso) => (iso ? U.dataOra(iso) : ''), riass = (id, t) => { const e = w.el.querySelector('[data-r="' + id + '"]'); if (e) e.textContent = t; };
+      const rigaLink = (l, rotta) => { const scad = l.scadenza && new Date(l.scadenza) < new Date(); return '<div class="lrow' + (scad ? ' off' : '') + '"><input readonly aria-label="' + (l.tipo === 'lettura' ? 'Link di lettura' : 'Link con ruolo') + '" value="' + esc(base + '#/' + rotta + '/' + l.codice) + '">' + (l.tipo === 'lettura' ? '' : '<span class="chip">' + UI.ruolo(l.ruolo) + '</span>') + '<small class="muted">' + (l.scadenza ? (scad ? 'scaduto' : 'fino al ' + U.data(l.scadenza)) : 'senza scadenza') + '</small><button class="ib0" data-copia aria-label="Copia">' + ico('copy') + '</button><button class="ib0" data-rev="' + esc(l.codice) + '" aria-label="Revoca">' + ico('trash') + '</button></div>'; };
       const ridisegna = async () => {
-        mem = await D.condivisione.membri(d.id);
-        U.$('#cmem', w.el).innerHTML = mem.map((m, i) => '<div class="prow">' + UI.avatar(m.utente ? Shell.profiloDi(m.utente) : { id: m.email, nome: m.email }, 30) + '<span class="ptx"><b>' + esc(m.nome) + (m.utente === Shell.utente.id ? ' (tu)' : '') + '</b><small class="muted">' + esc(m.inAttesa ? 'invito in attesa del primo accesso' : m.email || '') + '</small></span>' +
-          (prop && m.ruolo !== 'proprietario' ? '<select data-ruolo="' + (m.utente || '') + '" aria-label="Ruolo di ' + esc(m.nome) + '"' + (m.inAttesa ? ' disabled' : '') + '><option value="editor"' + (m.ruolo === 'editor' ? ' selected' : '') + '>Editor</option><option value="lettore"' + (m.ruolo === 'lettore' ? ' selected' : '') + '>Lettore</option></select><button class="ib0" data-rim="' + i + '" aria-label="Rimuovi ' + esc(m.nome) + '">' + ico('x') + '</button>' : '<span class="chip">' + UI.ruolo(m.ruolo) + '</span>') + '</div>').join('');
-        if (!prop) return;
-        const rub = await D.rubrica.elenca(), gia = mem.map((m) => m.email);
-        const sel = w.el.querySelector('#cinv [name=email]'), lib = rub.filter((c) => !gia.includes(c.email));
-        sel.innerHTML = lib.length ? lib.map((c) => '<option value="' + esc(c.email) + '">' + esc(c.nome) + ' - ' + esc(c.email) + '</option>').join('') : '<option value="">Rubrica vuota o già tutti invitati</option>';
-        sel.disabled = !lib.length; w.el.querySelector('#cinv button').disabled = !lib.length;
-        const ls = await D.condivisione.links(d.id), base = location.href.split('#')[0];
-        U.$('#clinks', w.el).innerHTML = ls.map((l) => { const scad = l.scadenza && new Date(l.scadenza) < new Date(); return '<div class="lrow' + (scad ? ' off' : '') + '"><input readonly aria-label="Link di invito" value="' + esc(base + '#/invito/' + l.codice) + '"><span class="chip">' + UI.ruolo(l.ruolo) + '</span><small class="muted">' + (l.scadenza ? (scad ? 'scaduto' : 'fino al ' + U.data(l.scadenza)) : 'senza scadenza') + '</small><button class="ib0" data-copia aria-label="Copia">' + ico('copy') + '</button><button class="ib0" data-rev="' + l.codice + '" aria-label="Revoca">' + ico('trash') + '</button></div>'; }).join('');
+        mem = await D.condivisione.membri(d.id); const persone = mem.filter((m) => !m.inAttesa), attesa = mem.filter((m) => m.inAttesa), ora = Date.now();
+        U.$('#cmem', w.el).innerHTML = persone.map((m, i) => {
+          const tit = !!m.titolare, cambia = !tit && m.utente !== io.id && (m.ruolo === 'admin' ? capo : admin);
+          return '<div class="prow">' + UI.avatar({ id: m.utente, nome: m.nome, avatar: m.avatar }, 30) + '<span class="ptx"><b>' + esc(m.nome) + (m.utente === io.id ? ' (tu)' : '') + '</b>' + (m.email ? '<small class="muted">' + esc(m.email) + '</small>' : '') + '</span>' +
+            (cambia ? '<select data-ruolo="' + esc(m.utente) + '" aria-label="Ruolo di ' + esc(m.nome) + '">' + ruoli(m.ruolo, true) + '</select><button class="ib0" data-rim="' + i + '" aria-label="Togli ' + esc(m.nome) + ' dal documento" title="Togli dal documento">' + ico('x') + '</button>' : '<span class="chip">' + UI.ruolo(m.ruolo) + '</span>' + (tit ? '<span class="chip tit">titolare</span>' : '')) + '</div>';
+        }).join('');
+        U.$('#catt', w.el).innerHTML = attesa.length ? '<h3 class="h3">Inviti in attesa</h3><div class="plist2">' + attesa.map((m) => {
+          const i = mem.indexOf(m), puo = admin || m.mio, presto = m.inviato && m.rinviabile && new Date(m.rinviabile).getTime() > ora;
+          return '<div class="prow inv">' + UI.avatar({ id: m.email, nome: m.email }, 30) + '<span class="ptx"><b>' + esc(m.email) + '</b><small class="muted">' + esc('invitato da ' + (m.mio ? 'te' : (m.da || {}).nome || 'un\'altra persona') + (m.inviato ? ' - email del ' + quando(m.inviato) : ' - email non ancora partita')) + '</small>' +
+            (puo && presto ? '<small class="muted">Si può inviare di nuovo dal ' + esc(quando(m.rinviabile)) + '</small>' : '') + '</span><span class="chip">' + UI.ruolo(m.ruolo) + '</span>' +
+            (puo ? '<button class="btn sm" data-rinvia="' + i + '"' + (presto ? ' disabled' : '') + '>Invia di nuovo</button><button class="ib0" data-rim="' + i + '" aria-label="Ritira l\'invito a ' + esc(m.email) + '" title="Ritira l\'invito">' + ico('x') + '</button>' : '') + '</div>';
+        }).join('') + '</div>' : '';
+        if (invita) { const gia = mem.map((m) => m.email).filter(Boolean); let rub = []; try { rub = await D.rubrica.elenca(); } catch (e) { rub = []; } U.$('#crub', w.el).innerHTML = rub.filter((c) => !gia.includes(c.email)).map((c) => '<option value="' + esc(c.email) + '">' + esc(c.nome) + '</option>').join(''); }
+        if (!admin) return;
+        const ls = await D.condivisione.links(d.id), lettura = ls.filter((l) => l.tipo === 'lettura'), conRuolo = ls.filter((l) => l.tipo !== 'lettura'), sw = w.el.querySelector('[name=lettura]');
+        sw.checked = d.lettura !== false; w.el.querySelector('#clett button').disabled = !sw.checked; riass('lettura', sw.checked ? (lettura.length ? (lettura.length === 1 ? '1 link' : lettura.length + ' link') : 'accesa') : 'spenta');
+        U.$('#clinkl', w.el).innerHTML = lettura.map((l) => rigaLink(l, 'leggi')).join(''); U.$('#clinks', w.el).innerHTML = conRuolo.map((l) => rigaLink(l, 'link')).join(''); riass('link', conRuolo.length ? String(conRuolo.length) : '');
+        const ce = w.el.querySelector('#ccedi'); if (ce) { const a = persone.filter((m) => !m.titolare && (m.ruolo === 'admin' || m.ruolo === 'editor')); ce.utente.innerHTML = a.length ? a.map((m) => '<option value="' + esc(m.utente) + '">' + esc(m.nome) + ' - ' + UI.ruolo(m.ruolo) + '</option>').join('') : '<option value="">Nessun Admin o Editor a cui cederlo</option>'; ce.utente.disabled = ce.querySelector('button').disabled = !a.length; }
+        if (w.el.querySelector('[data-s=registro]').open) registro();
+      };
+      const registro = async () => {
+        const el = U.$('#creg', w.el); let r = [];
+        try { r = master ? await D.master.registro(d.id) : await D.condivisione.registro(d.id); } catch (er) { el.innerHTML = '<p class="muted small">' + esc(er.message || 'Il registro non è disponibile') + '</p>'; return; }
+        el.innerHTML = r.length ? r.map((x) => '<p class="small"><span class="muted mono">' + esc(quando(x.quando)) + '</span> <b>' + esc((x.chi || {}).nome || 'Qualcuno') + '</b>' + (x.master ? ' <span class="chip tit">master</span>' : '') + ' ' + esc(x.dettaglio || x.azione || '') + '</p>').join('') : '<p class="muted small">Ancora nessuna attività.</p>';
       };
       /* ogni scrittura dichiara l'esito: se non riesce lo dice e l'elenco torna a mostrare ciò che è salvato */
-      const prova = async (f) => { try { await f(); } catch (er) { UI.errore(er); } await ridisegna().catch(() => { /* */ }); };
-      await ridisegna();
-      if (prop) {
-        w.el.querySelector('#cinv').onsubmit = (e) => { e.preventDefault(); const f = e.target; if (!f.email.value) return; prova(async () => { const r = await D.condivisione.invita(d.id, f.email.value, f.ruolo.value); UI.toast(r.diretto ? 'Aggiunto al documento' : 'Invito in attesa: si attiva al primo accesso'); }); };
-        w.el.querySelector('#clink').onsubmit = (e) => { e.preventDefault(); const f = e.target; prova(() => D.condivisione.creaLink(d.id, f.ruolo.value, +f.giorni.value)); };
+      const fai = async (f) => { try { await f(); } catch (er) { UI.errore(er.codice === 'attesa' && er.attesa ? new Error(er.message + ' (tra ' + (er.attesa > 5400 ? Math.ceil(er.attesa / 3600) + ' ore' : minuti(er.attesa)) + ')') : er); } await ridisegna().catch(() => { /* */ }); };
+      const invitato = (r, email) => { UI.toast(r.diretto ? (r.inviata ? 'Aggiunto al documento: email inviata' : 'Aggiunto al documento') : r.inviata ? 'Invito inviato a ' + email : 'Invito creato: l\'email non è partita, si potrà inviare di nuovo', '', prova && r.invitoProva ? { testo: 'Apri il link', fai: () => window.open(base + '#/invito/' + r.invitoProva.token, '_blank', 'noopener') } : null); };
+      await ridisegna().catch((er) => UI.errore(er));
+      if (invita) w.el.querySelector('#cinv').onsubmit = (e) => { e.preventDefault(); const f = e.target, email = f.email.value.trim(); if (!email) return; fai(async () => { invitato(await D.condivisione.invita(d.id, email, f.ruolo.value), email); f.email.value = ''; }); };
+      if (admin) {
+        w.el.querySelector('#clink').onsubmit = (e) => { e.preventDefault(); const f = e.target; fai(() => D.condivisione.creaLink(d.id, f.ruolo.value, +f.giorni.value)); };
+        w.el.querySelector('#clett').onsubmit = (e) => { e.preventDefault(); const f = e.target; fai(() => D.condivisione.linkLettura(d.id, +f.giorni.value)); };
+        w.el.querySelector('[data-s=registro]').addEventListener('toggle', (e) => { if (e.target.open) registro(); });
+        w.el.querySelector('[name=lettura]').onchange = async (e) => {
+          const accesa = e.target.checked;
+          if (!accesa && !(await UI.conferma('Spegnere la lettura con il link?', 'Chi ha un link di lettura, o il link di un invito, non potrà più leggere senza accedere. I link cadono subito e non tornano validi riaccendendo: ne serviranno di nuovi.', 'Spegni la lettura', true))) { e.target.checked = true; return; }
+          fai(async () => { const r = await D.condivisione.lettura(d.id, accesa); d.lettura = !!(r && r.lettura); UI.toast(d.lettura ? 'Lettura con il link accesa' : 'Lettura con il link spenta'); });
+        };
+        const ce = w.el.querySelector('#ccedi'); if (ce) ce.onsubmit = async (e) => {
+          e.preventDefault(); const m = mem.find((x) => x.utente === ce.utente.value); if (!m) return;
+          if (!(await UI.conferma('Cedere il documento a ' + m.nome + '?', m.nome + ' diventa titolare: il documento conta sul suo spazio, e solo lui potrà eliminarlo per sempre, cambiare o togliere gli Admin e cederlo di nuovo. ' + (master && !d.titolare ? 'Il titolare di adesso resta Admin.' : 'Tu resti Admin.') + ' Per riaverlo dovrà cedertelo lui.', 'Cedi il documento', true))) return;
+          fai(async () => { await D.condivisione.cedi(d.id, m.utente); d.titolare = false; UI.toast('Documento ceduto a ' + m.nome); w.chiudi(); if (Shell.doc && Shell.doc.id === d.id) { Shell.doc = null; Shell.disegna(); } else if (!master) Shell.disegna(); });
+        };
       }
-      w.el.addEventListener('change', (e) => { const s = e.target.closest('[data-ruolo]'); if (s) prova(async () => { await D.condivisione.cambiaRuolo(d.id, s.dataset.ruolo, s.value); UI.toast('Ruolo aggiornato'); }); });
+      w.el.addEventListener('change', (e) => { const x = e.target.closest('[data-ruolo]'); if (x) fai(async () => { await D.condivisione.cambiaRuolo(d.id, x.dataset.ruolo, x.value); UI.toast('Ruolo aggiornato'); }); });
       w.el.addEventListener('click', async (e) => {
-        const r = e.target.closest('[data-rim]'), v = e.target.closest('[data-rev]'), cp = e.target.closest('[data-copia]');
-        /* togliere una persona non chiede conferma: si annulla dall'avviso, che la invita di nuovo con lo stesso ruolo */
-        if (r) { const m = mem[+r.dataset.rim]; prova(async () => { await D.condivisione.rimuovi(d.id, m.utente || '', m.invito || null); UI.toast('Rimosso: ' + m.nome, '', { testo: 'Annulla', fai: () => prova(() => D.condivisione.invita(d.id, m.email, m.ruolo)) }); }); }
-        if (v) prova(async () => { await D.condivisione.revocaLink(v.dataset.rev); UI.toast('Link revocato'); });
+        const r = e.target.closest('[data-rim]'), v = e.target.closest('[data-rev]'), cp = e.target.closest('[data-copia]'), ri = e.target.closest('[data-rinvia]');
+        /* togliere una persona o ritirare un invito non chiede conferma: si annulla dall'avviso, che invita di nuovo con lo stesso ruolo */
+        if (r) { const m = mem[+r.dataset.rim]; fai(async () => { await D.condivisione.rimuovi(d.id, m.utente || '', m.invito || null); UI.toast((m.inAttesa ? 'Invito ritirato: ' : 'Tolto dal documento: ') + m.nome, '', m.email ? { testo: 'Annulla', fai: () => fai(() => D.condivisione.invita(d.id, m.email, m.ruolo)) } : null); }); }
+        if (ri) { const m = mem[+ri.dataset.rinvia]; fai(async () => { const x = await D.condivisione.rinvia(d.id, m.invito); invitato({ diretto: false, inviata: !!(x && x.inviata), invitoProva: x && x.invitoProva }, m.email); }); }
+        if (v) fai(async () => { await D.condivisione.revocaLink(v.dataset.rev); UI.toast('Link revocato'); });
         if (cp) { const i = cp.parentNode.querySelector('input'); i.select(); try { await navigator.clipboard.writeText(i.value); UI.toast('Link copiato'); } catch (er) { document.execCommand('copy'); UI.toast('Link copiato'); } }
       });
+    },
+
+    /* gestione della piattaforma, per il master: schede, così accanto ai documenti possono arrivarne altre. Ogni scheda ha { id, nome, disegna(el) } */
+    schedeGestione: [],
+    async gestione(el) {
+      const schede = [{ id: 'documenti', nome: 'Documenti', disegna: (x) => Shell.gestioneDocumenti(x) }].concat(Shell.schedeGestione), scelta = schede.find((x) => x.id === Shell.schedaGestione) || schede[0];
+      el.innerHTML = '<div class="home gest"><div class="hhead"><div><p class="ey">Solo per chi gestisce la piattaforma</p><h1>Gestione piattaforma ' + Shell.i('gestione') + '</h1></div></div>' +
+        (schede.length > 1 ? '<div class="gschede">' + UI.segmenti('scheda', schede.map((x) => [x.id, x.nome]), scelta.id, 'Sezione') + '</div>' : '') + '<div id="gcorpo"></div></div>';
+      el.querySelector('.gest').addEventListener('scelta', (e) => { if (e.detail.nome === 'scheda') { Shell.schedaGestione = e.detail.valore; Shell.gestione(el); } });
+      return scelta.disegna(U.$('#gcorpo', el));
+    },
+    /* documenti di tutta la piattaforma: solo i dati di gestione, mai il contenuto. Da qui si arriva a persone e ruoli, al registro e, per
+       aprire un documento, ad aggiungersi tra i suoi collaboratori (l'aggiunta resta nel registro) */
+    async gestioneDocumenti(el) {
+      let pagina = 1, ricerca = '', docs = [];
+      el.innerHTML = '<form class="riga" id="gcerca" role="search"><input type="search" name="q" placeholder="Titolo, nome o email del titolare" aria-label="Cerca tra i documenti"><button class="btn">' + ico('search') + 'Cerca</button></form><div id="glist" class="glist"></div><div class="azioni sx" id="gpag"></div>';
+      const elenco = async () => {
+        let r; try { r = await D.master.documenti(ricerca, pagina); } catch (er) { U.$('#glist', el).innerHTML = '<p class="vuoto muted">' + esc(er.message || 'Elenco non disponibile') + '</p>'; return; }
+        docs = Array.isArray(r && r.documenti) ? r.documenti : [];
+        U.$('#glist', el).innerHTML = docs.length ? docs.map((d, i) => { const t = d.titolare || {}; return '<div class="dcard grow' + (d.eliminato ? ' off' : '') + '"><span class="dtx"><b>' + esc(d.titolo) + '</b><small class="muted">' + esc([d.app, 'titolare ' + (t.nome || '?') + (t.email ? ' (' + t.email + ')' : ''), (+d.persone === 1 ? '1 persona' : (+d.persone || 0) + ' persone'), 'modificato ' + U.fa(d.modificato)].filter(Boolean).join(' - ')) + '</small></span>' + (d.eliminato ? '<span class="chip">nel cestino</span>' : '') + '<button class="ib0" data-pop data-g="' + i + '" aria-label="Azioni su ' + esc(d.titolo) + '">' + ico('menu') + '</button></div>'; }).join('') : '<p class="vuoto muted">Nessun documento' + (ricerca ? ' per questa ricerca' : '') + '.</p>';
+        U.$('#gpag', el).innerHTML = (pagina > 1 || (r && r.altre)) ? '<button class="btn sm" data-p="-1"' + (pagina > 1 ? '' : ' disabled') + '>Precedenti</button><span class="muted small">Pagina ' + pagina + '</span><button class="btn sm" data-p="1"' + (r && r.altre ? '' : ' disabled') + '>Successivi</button>' : '';
+      };
+      el.querySelector('#gcerca').onsubmit = (e) => { e.preventDefault(); ricerca = e.target.q.value.trim(); pagina = 1; elenco(); };
+      el.onclick = async (e) => {
+        const p = e.target.closest('[data-p]'), g = e.target.closest('[data-g]'); if (p) { pagina = Math.max(1, pagina + (+p.dataset.p)); return elenco(); } if (!g) return;
+        const d = docs[+g.dataset.g], scheda = { id: d.id, titolo: d.titolo, app: d.app };
+        UI.menu(g, [
+          { testo: 'Persone e ruoli', ico: 'users', fai: () => Shell.condividi(scheda, { master: true }).then(() => { /* */ }) },
+          { testo: 'Registro', ico: 'list', fai: () => Shell.registroMaster(scheda) },
+          { testo: 'Aggiungimi al documento', ico: 'plus', fai: () => Shell.aggiungimi(scheda, elenco) },
+          d.eliminato ? '-' : null, d.eliminato ? { testo: 'Elimina per sempre', ico: 'trash', pericolo: true, fai: async () => { if (!(await UI.conferma('Eliminare per sempre?', '"' + d.titolo + '" viene cancellato con tutto il contenuto, i file e le condivisioni. Non si può annullare.', 'Elimina per sempre', true))) return; try { await D.documenti.distruggi(d.id); UI.toast('Documento eliminato per sempre'); } catch (er) { UI.errore(er); } elenco(); } } : null
+        ].filter((v) => v !== null));
+      };
+      return elenco();
+    },
+    async registroMaster(d) {
+      const w = UI.modale('<h2>Registro di "' + esc(d.titolo) + '"</h2><div class="creg" id="greg"><p class="muted small">Un momento...</p></div>', { classe: 'media' }), el = U.$('#greg', w.el);
+      try { const r = await D.master.registro(d.id); el.innerHTML = r.length ? r.map((x) => '<p class="small"><span class="muted mono">' + esc(U.dataOra(x.quando)) + '</span> <b>' + esc((x.chi || {}).nome || 'Qualcuno') + '</b>' + (x.master ? ' <span class="chip tit">master</span>' : '') + ' ' + esc(x.dettaglio || x.azione || '') + '</p>').join('') : '<p class="muted small">Ancora nessuna attività.</p>'; }
+      catch (er) { el.innerHTML = '<p class="muted small">' + esc(er.message || 'Il registro non è disponibile') + '</p>'; }
+    },
+    /* il master apre un contenuto solo dopo essersi aggiunto al documento, e l'aggiunta resta scritta */
+    aggiungimi(d, poi) {
+      const w = UI.modale('<h2>Aggiungimi a "' + esc(d.titolo) + '"</h2><p class="muted">Per aprire il contenuto devi essere tra i collaboratori. L\'aggiunta resta nel registro del documento, dove la vedono i suoi Admin, e compari tra le persone.</p>' +
+        '<label class="campo"><span>Ruolo</span><select name="ruolo"><option value="lettore">Lettore</option><option value="editor">Editor</option><option value="admin">Admin</option></select></label><div class="azioni"><button class="btn" data-x>Annulla</button><button class="btn pri" data-si>Aggiungimi</button></div>', { classe: 'stretta' });
+      w.el.querySelector('[data-si]').onclick = async () => {
+        try { await D.condivisione.invita(d.id, Shell.utente.email, w.el.querySelector('[name=ruolo]').value); } catch (er) { return UI.errore(er); }
+        w.chiudi(); const qui = d.app === Shell.cfg.app; UI.toast('Sei tra i collaboratori di "' + d.titolo + '"', '', qui ? { testo: 'Apri', fai: () => Shell.vai('d/' + d.id) } : null); if (poi) poi();
+      };
     },
 
     /* backup (punti 157, 170): un file con tutto; il ripristino dice prima che cosa entra e aggiunge copie, senza toccare l'esistente */

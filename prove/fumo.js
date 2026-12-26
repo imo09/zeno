@@ -35,15 +35,15 @@ const vero = (c, m) => { if (!c) throw new Error(m); };
   await prova('accesso: tre pulsanti per ruolo, testi di zeno', async () => {
     uguali(await s.locator('.pruolo').count(), 3, 'pulsanti per ruolo');
     const t = await s.locator('.acard').innerText();
-    vero(/Entra come Proprietario/.test(t) && /Entra come Editor/.test(t) && /Entra come Lettore/.test(t), 'ruoli: ' + t);
+    vero(/Entra come Admin/.test(t) && /Entra come Editor/.test(t) && /Entra come Lettore/.test(t), 'ruoli: ' + t);
     vero(/Simo/.test(t) && /Giulia/.test(t) && /Marco/.test(t), 'persone');
     vero(/documenti di esempio/.test(t), 'manca "documenti di esempio"'); vero(!/lavagn/i.test(t), 'compare "lavagn"');
     vero(/noreply@nautargo\.com/.test(t), 'mittente');
   });
 
   console.log('2. Utente di prova');
-  await prova('entra come Proprietario (Simo): home con le due board di esempio', async () => {
-    await s.getByRole('button', { name: /Entra come Proprietario/ }).click(); await s.waitForSelector('.home');
+  await prova('entra come Admin (Simo): home con le due board di esempio', async () => {
+    await s.getByRole('button', { name: /Entra come Admin/ }).click(); await s.waitForSelector('.home');
     uguali(await s.locator('.dcard').count(), 2, 'board in home');
     vero(await s.locator('.dcard', { hasText: 'Trasloco' }).count() === 1, 'Trasloco'); vero(await s.locator('.dcard', { hasText: 'Idee per il blog' }).count() === 1, 'Idee per il blog');
     uguali(await s.locator('.dcard[data-doc="z-trasloco"]').count(), 1, 'data-doc sulle schede');
@@ -82,7 +82,7 @@ const vero = (c, m) => { if (!c) throw new Error(m); };
     await apri(s, 'Trasloco');
     uguali(await s.locator('.ztit').innerText(), 'Trasloco', 'titolo'); uguali(await s.locator('section.zg').count(), 3, 'gruppi');
     const righe = await s.locator('.zt tbody tr[data-el]').count(); vero(righe >= 10, 'elementi: ' + righe);
-    vero(await s.locator('.zt td.zc').count() >= 100, 'celle'); vero(/Proprietario/.test(await s.locator('.chip.ruolo').innerText()), 'chip del ruolo');
+    vero(await s.locator('.zt td.zc').count() >= 100, 'celle'); vero(/Admin/.test(await s.locator('.chip.ruolo').innerText()), 'chip del ruolo');
     vero(/Preventivi ditte di trasloco/.test(await s.locator('.zcorpo').innerText()), 'nome del primo elemento'); vero(/%/.test(await s.locator('.zprog').innerText()), 'avanzamento');
   });
   await prova('viste Kanban, Calendario, Timeline e ritorno alla Tabella', async () => {
@@ -163,7 +163,7 @@ const vero = (c, m) => { if (!c) throw new Error(m); };
 
   console.log('8. Sicurezza: dati ostili non diventano codice');
   await prova('board con id, nomi, colori e tipo ostili: nessuno script eseguito in tabella, kanban, calendario, timeline, dettaglio', async () => {
-    const c2 = await nuovoCtx(), p = await entra(c2, 'Proprietario');
+    const c2 = await nuovoCtx(), p = await entra(c2, 'Admin');
     await p.evaluate(async () => {
       const X = '"><img src=x onerror="window.__xss=1">', U = window.N.U, oggi = U.oggi(), ora = U.ora();
       const b = { gruppi: {}, colonne: {}, elementi: {}, celle: {}, commenti: {}, allegati: {}, storico: [] };
@@ -211,7 +211,7 @@ const vero = (c, m) => { if (!c) throw new Error(m); };
 
   console.log('9. Coda delle modifiche');
   await prova('due modifiche ravvicinate alla stessa cella: resta la seconda, senza conflitto', async () => {
-    const c2 = await nuovoCtx(), p = await entra(c2, 'Proprietario'); await apri(p, 'Trasloco');
+    const c2 = await nuovoCtx(), p = await entra(c2, 'Admin'); await apri(p, 'Trasloco');
     const r = await p.evaluate(() => { const B = window.N.Z.aperta; B.invia({ t: 'cella', el: 'e6', col: 'c-costo', v: 111 }); B.invia({ t: 'cella', el: 'e6', col: 'c-costo', v: 222 }); B.invia({ t: 'cella', el: 'e6', col: 'c-costo', v: 333 }); return { coda: B.coda.length, volo: B.inVolo }; });
     uguali(r.coda, 2, 'la seconda modifica non si fonde in quella in viaggio (e la terza si fonde nella seconda)'); uguali(r.volo, 1, 'operazioni in viaggio');
     await fermo(p);
@@ -220,7 +220,7 @@ const vero = (c, m) => { if (!c) throw new Error(m); };
     await c2.close();
   });
   await prova('errore permanente: una sola richiesta, le operazioni passano in "non inviate"; errore di rete: la coda resta e riparte', async () => {
-    const c2 = await nuovoCtx(), p = await entra(c2, 'Proprietario'); await apri(p, 'Trasloco');
+    const c2 = await nuovoCtx(), p = await entra(c2, 'Admin'); await apri(p, 'Trasloco');
     await p.evaluate(() => { const D = window.N.D; window.__vera = D.zeno.applica; window.__n = 0; D.zeno.applica = async () => { window.__n++; const e = new Error('Rifiutata dal server'); e.codice = 'permesso'; throw e; }; window.N.Z.aperta.invia({ t: 'cella', el: 'e6', col: 'c-costo', v: 5 }); });
     await p.waitForTimeout(1500);
     let r = await p.evaluate(() => ({ n: window.__n, coda: window.N.Z.aperta.coda.length, rif: window.N.Z.aperta.nonInviate.length })); uguali(r.n, 1, 'richieste dopo un errore permanente'); uguali(r.coda, 0, 'coda'); uguali(r.rif, 1, 'non inviate');
@@ -233,7 +233,7 @@ const vero = (c, m) => { if (!c) throw new Error(m); };
     await c2.close();
   });
   await prova('invio a blocchi: molte operazioni partono in più chiamate, tutte salvate', async () => {
-    const c2 = await nuovoCtx(), p = await entra(c2, 'Proprietario'); await apri(p, 'Trasloco');
+    const c2 = await nuovoCtx(), p = await entra(c2, 'Admin'); await apri(p, 'Trasloco');
     uguali(await p.evaluate(() => window.N.Z.Board.BLOCCO), 1000, 'blocco predefinito');
     await p.evaluate(() => { const D = window.N.D, vera = D.zeno.applica; window.__blocchi = []; D.zeno.applica = (id, ops) => { window.__blocchi.push(ops.length); return vera(id, ops); }; window.N.Z.Board.BLOCCO = 3;
       const ops = []; for (let i = 0; i < 7; i++) ops.push({ t: 'crea', tab: 'elementi', dati: { id: 'blocco-' + i, gruppo: 'g-dopo', nome: 'Blocco ' + i, descrizione: '', ordine: 50 + i } }); window.N.Z.aperta.invia(ops); });
@@ -243,7 +243,7 @@ const vero = (c, m) => { if (!c) throw new Error(m); };
   });
 
   console.log('10. Funzioni nuove');
-  const cn = await nuovoCtx(), q = await entra(cn, 'Proprietario');
+  const cn = await nuovoCtx(), q = await entra(cn, 'Admin');
   await prova('in ritardo: numero nell\'intestazione, un tocco filtra, completando sparisce', async () => {
     await apri(q, 'Trasloco'); const tutte = await q.locator('.zt tbody tr[data-el]').count();
     vero(/^\s*1\s*in ritardo/.test(await q.locator('.zrit').innerText()), 'conteggio: ' + await q.locator('.zrit').innerText());
@@ -375,7 +375,7 @@ const vero = (c, m) => { if (!c) throw new Error(m); };
     const SEGNI = [['.cb', 'borderTopColor'], ['.stelle i:not(.on)', 'color'], ['.stelle i.on', 'color'], ['.avvuoto', 'color'], ['.bolla', 'color'], ['.zt th .ord', 'color'], ['.cdel', 'color'], ['.esp.ha', 'color'], ['.gchev', 'color'], ['.vx', 'color'], ['.zrit', 'borderTopColor'], ['.zt-tab .ico', 'color']];
     for (const tema of ['light', 'dark']) {
       const c2 = await b.newContext({ viewport: { width: 1360, height: 860 }, colorScheme: tema }), p = await pagina(c2); let tot = 0;
-      await p.goto(URL); await p.waitForSelector('.acard'); await p.getByRole('button', { name: /Entra come Proprietario/ }).click(); await p.waitForSelector('.home'); await apri(p, 'Trasloco');
+      await p.goto(URL); await p.waitForSelector('.acard'); await p.getByRole('button', { name: /Entra come Admin/ }).click(); await p.waitForSelector('.home'); await apri(p, 'Trasloco');
       uguali(await p.evaluate(() => document.documentElement.dataset.tema), tema === 'dark' ? 'scuro' : 'chiaro', 'tema');
       const giro = async (dove) => { const r = await p.evaluate(misura, { TESTI, SEGNI }); tot += r.misurati; vero(!r.sotto.length, 'tema ' + tema + ', ' + dove + ': ' + r.sotto.join('; ')); };
       await p.locator('[data-sel="e8"]').check(); await p.locator('th[data-hcol="c-sc"]').first().click(); await p.locator('.pop button', { hasText: 'Ordina crescente' }).click(); await p.locator('.zrit').click(); await p.waitForSelector('.fchip'); await p.locator('.zrit').click(); await p.waitForTimeout(150);
@@ -423,7 +423,7 @@ const vero = (c, m) => { if (!c) throw new Error(m); };
     return guai;
   }, { id, esempi });
 
-  const cz = await nuovoCtx(), z = await entra(cz, 'Proprietario');
+  const cz = await nuovoCtx(), z = await entra(cz, 'Admin');
   await prova('striscia "Parti da un modello": otto modelli con miniatura; un tocco crea la board con il nome del modello', async () => {
     await z.waitForSelector('.home .mo-home'); uguali((await z.locator('.mo-home-l .mo-picc b').allInnerTexts()).join('|'), MODELLI.join('|'), 'modelli nella striscia'); uguali(await z.locator('.benv').count(), 0, 'niente benvenuto con delle board');
     uguali((await z.locator('.mo-home .sez').innerText()).trim(), 'Parti da un modello', 'titolo della striscia'); uguali(await z.locator('.home [data-aiuto]').count(), 1, 'nella pagina iniziale resta una sola "i", quella del titolo');
@@ -507,7 +507,7 @@ const vero = (c, m) => { if (!c) throw new Error(m); };
   });
   await prova('modello "Settimana" in ogni giorno della settimana: i giorni passati sono fatti, nessun ritardo', async () => {
     for (const [giorno, fatti] of [['2026-12-21', 0], ['2026-12-23', 4], ['2026-12-27', 11]]) { /* lunedì, mercoledì, domenica */
-      const c2 = await nuovoCtx(), p = await pagina(c2); await p.clock.setFixedTime(new Date(giorno + 'T10:00:00')); await p.goto(URL); await p.waitForSelector('.acard'); await p.getByRole('button', { name: /Entra come Proprietario/ }).click(); await p.waitForSelector('.home');
+      const c2 = await nuovoCtx(), p = await pagina(c2); await p.clock.setFixedTime(new Date(giorno + 'T10:00:00')); await p.goto(URL); await p.waitForSelector('.acard'); await p.getByRole('button', { name: /Entra come Admin/ }).click(); await p.waitForSelector('.home');
       uguali(await p.evaluate(() => window.N.U.oggi()), giorno, 'giorno simulato'); await p.evaluate(() => { window.N.Shell.nuovo({ titolo: 'Settimana di prova', modello: 'settimana', esempi: true }); }); await aperta(p, 'Settimana di prova');
       const r = await p.evaluate(() => { const B = window.N.Z.aperta, d = B.dati, col = (n) => Object.values(d.colonne).find((c) => c.nome === n), top = Object.values(d.elementi).filter((e) => !e.padre), NOMI = ['Lunedì', 'Martedì', 'Mercoledì', 'Giovedì', 'Venerdì'];
         return { fatti: top.filter((e) => B.fatto(e.id)).length, rit: !!document.querySelector('.zrit'), date: top.map((e) => B.cella(e.id, col('Giorno').id)).filter(Boolean).sort(), storti: top.filter((e) => { const g = d.gruppi[e.gruppo].nome, v = B.cella(e.id, col('Giorno').id), i = NOMI.indexOf(g); return i >= 0 && (new Date(v + 'T12:00:00').getDay() + 6) % 7 !== i; }).map((e) => e.nome) }; });
@@ -587,7 +587,7 @@ const vero = (c, m) => { if (!c) throw new Error(m); };
     }
     /* schermo largo: gli stessi contrasti con la finestra a cinque colonne */
     for (const tema of ['light', 'dark']) {
-      const c2 = await b.newContext({ viewport: { width: 1360, height: 860 }, colorScheme: tema }), p = await entra(c2, 'Proprietario'); await p.waitForSelector('.mo-home');
+      const c2 = await b.newContext({ viewport: { width: 1360, height: 860 }, colorScheme: tema }), p = await entra(c2, 'Admin'); await p.waitForSelector('.mo-home');
       let r = await p.evaluate(misura, { TESTI, SEGNI }); vero(!r.sotto.length, 'tema ' + tema + ', striscia: ' + r.sotto.join('; '));
       await p.locator('.home [data-c="nuovo"]').click(); await p.waitForSelector('.modale.mo-fin'); await p.locator('.modale .mo-sch[data-p="progetto"]').click(); r = await p.evaluate(misura, { TESTI, SEGNI }); vero(!r.sotto.length && r.misurati > 30, 'tema ' + tema + ', finestra: ' + r.sotto.join('; '));
       uguali(await p.evaluate(() => getComputedStyle(document.querySelector('.mo-gr')).gridTemplateColumns.split(' ').length), 5, 'griglia su cinque colonne'); await largoSchermo(p, 'finestra larga'); await c2.close();

@@ -68,6 +68,7 @@
     keyboard: '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>',
     flip: '<path d="M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/>',
     /* accesso: password e dispositivi collegati */
+    shield: '<path d="M12 3l8 3v6c0 4.6-3.2 7.9-8 9-4.8-1.1-8-4.4-8-9V6z"/><path d="M9 12l2 2 4-4"/>',
     key: '<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16.5 6.5l3 3M13.5 9.5l2 2"/>',
     monitor: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>', phone: '<rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 17.5h2"/>',
     timeline: '<path d="M3 6h8M7 12h10M5 18h7"/><path d="M3 3v18" opacity=".4"/>', alert: '<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.5"/>', cal: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'
@@ -79,7 +80,8 @@
     if (p.avatar) return '<span class="av" style="width:' + s + 'px;height:' + s + 'px" title="' + esc(nome) + '"><img src="' + esc(p.avatar) + '" alt=""></span>';
     return '<span class="av" style="width:' + s + 'px;height:' + s + 'px;background:' + U.colore(p.id || p.utente || p.email) + ';font-size:' + Math.round(s * 0.4) + 'px" title="' + esc(nome) + '">' + esc(U.iniziali(nome)) + '</span>';
   };
-  UI.ruolo = (r) => ({ proprietario: 'Proprietario', editor: 'Editor', lettore: 'Lettore' }[r] || r);
+  /* i ruoli che si assegnano sono tre; "ospite" è chi legge con un link. Il titolare è un Admin con un contrassegno a parte */
+  UI.ruolo = (r) => ({ admin: 'Admin', editor: 'Editor', lettore: 'Lettore', ospite: 'Sola lettura' }[r] || String(r || ''));
 
   /* avvisi brevi in basso, con azione facoltativa (es. Annulla). Durano 4 secondi, 6 con un'azione (opz.durata, in secondi, per cambiare).
      Al massimo tre insieme: quando ne arriva un altro esce la notizia più vecchia; un avviso con un'azione resta per tutto il suo tempo. */

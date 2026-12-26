@@ -180,7 +180,7 @@
     azioniHome: '<a class="btn" href="#/p/mie">' + ico('check') + 'Le mie attività</a>',
     /* accesso di prova (nucleo 0.5): un pulsante per ruolo, riferito alla board di esempio "Trasloco" */
     profiliProva: [
-      { ruolo: 'proprietario', utente: 'p-simo', icona: 'star', desc: 'Crea board, modifica, invita e gestisce i ruoli' },
+      { ruolo: 'admin', utente: 'p-simo', icona: 'star', desc: 'Crea board, modifica, invita e gestisce i ruoli' },
       { ruolo: 'editor', utente: 'p-giulia', icona: 'edit', desc: 'Modifica elementi, colonne e viste, e commenta' },
       { ruolo: 'lettore', utente: 'p-marco', icona: 'eye', desc: 'Guarda, commenta ed esporta, senza modificare' }
     ],

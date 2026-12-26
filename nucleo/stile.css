@@ -287,3 +287,17 @@ h1 .ibtn, h2 .ibtn { vertical-align: 4px; }
 @media (max-width: 720px) { .selapp.largo { display: none; } .selapp a { padding: 0 10px; } }
 /* schermi stretti, fuori dal documento: il selettore dice già il nome dell'app, che lascia il posto */
 @media (max-width: 480px) { header.top.consel:not(.doc) .brand .bt { display: none; } }
+
+/* ruoli e condivisione: contrassegno del titolare, inviti in attesa, attività di gestione; barra ridotta di chi legge con un link */
+.chip.tit { background: var(--accb); color: var(--warn); }
+.chip.osp { margin-right: 6px; } .chip .ico { width: 14px; height: 14px; }
+.prow.inv { flex-wrap: wrap; } .prow.inv .ptx { flex: 1 1 180px; }
+.cnota { margin: -2px 0 10px; }
+.creg { max-height: 260px; overflow-y: auto; } .creg p { margin: 0 0 6px; overflow-wrap: anywhere; }
+header.top.osp span.titolo { cursor: default; flex: 0 1 auto; min-width: 0; }
+header.top.osp .chip.ruolo { display: inline-flex; flex: 0 0 auto; }
+/* gestione della piattaforma */
+.gest .riga > input { flex: 1 1 220px; } .gschede { max-width: 420px; }
+.glist { display: flex; flex-direction: column; gap: 8px; }
+.dcard.grow { cursor: default; } .dcard.grow .dtx small { white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 480px) { header.top.osp .brand .bt { display: none; } header.top.osp .btn.sm { padding: 0 8px; } }
