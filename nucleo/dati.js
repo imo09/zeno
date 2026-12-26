@@ -682,7 +682,7 @@
 
   /* legami vivi tra lavagne di iris e board di zeno: le regole sono quelle del server (server/worker.js), che le spiega.
      Per ogni tipo: se vuole l'oggetto e l'elemento (1 sì, 0 no, 2 facoltativo) e il ruolo minimo sulla lavagna e sulla board per crearlo */
-  const TIPI_LEGAME = { postit: [1, 1, 'editor', 'editor'], voto: [1, 1, 'editor', 'editor'], scheda: [1, 2, 'editor', 'lettore'], lavagna: [0, 2, 'lettore', 'editor'], coppia: [0, 0, 'editor', 'editor'] };
+  const TIPI_LEGAME = { postit: [1, 1, 'editor', 'editor'], voto: [1, 1, 'editor', 'editor'], scheda: [1, 2, 'editor', 'lettore'], lavagna: [0, 2, 'editor', 'editor'], coppia: [0, 0, 'editor', 'editor'] };
   const viviZ = async (board, ids) => { const el = D.zeno.calcola(await leggiZ(board)).elementi; return ids.filter((x) => U.ha(el, x)); };
   async function aggiornaSospesi(board) {
     const mie = Object.values(await tab('legami')).filter((g) => g.board === board && g.elemento); if (!mie.length) return;
@@ -703,7 +703,9 @@
       const lista = (coppie && coppie.length ? coppie : [{}]).map((x) => ({ oggetto: x.oggetto || '', elemento: x.elemento || '' })), bene = (v, k) => k === 2 || !!v === !!k;
       if (lista.length > 200 || (!T[0] && lista.length > 1) || lista.some((x) => !bene(x.oggetto, T[0]) || !bene(x.elemento, T[1]))) throw errore('legame', 'Collegamento non valido');
       const el = Array.from(new Set(lista.map((x) => x.elemento).filter(Boolean))); if ((await viviZ(board, el)).length !== el.length) throw errore('assente', 'L\'elemento non è più nella board');
-      const fatti = [];
+      const fatti = [], tutti = Object.values(await tab('legami')); if (Math.max(tutti.filter((g) => g.lavagna === lavagna).length, tutti.filter((g) => g.board === board).length) + lista.length > 1000) throw errore('limite', 'Troppi collegamenti su questo documento');
+      /* una lavagna finita nel cestino non occupa il posto: lo lascia a quella nuova */
+      if (tipo === 'lavagna') await mutaTab('legami', (t) => { Object.values(t).forEach((g) => { if (g.tipo === tipo && g.board === board && g.elemento === lista[0].elemento && (docs[g.lavagna] || {}).eliminato) delete t[g.id]; }); });
       await mutaTab('legami', (t) => { let n = Object.values(t).reduce((m, g) => Math.max(m, g.n || 0), 0); lista.forEach((x) => {
         if (Object.values(t).some((g) => (x.oggetto && g.lavagna === lavagna && g.oggetto === x.oggetto) || (tipo === 'lavagna' && g.tipo === tipo && g.board === board && g.elemento === x.elemento) || (g.tipo === tipo && g.lavagna === lavagna && g.board === board && g.oggetto === x.oggetto && g.elemento === x.elemento))) return;
         const g = { id: U.uid(), tipo, lavagna, oggetto: x.oggetto, board, elemento: x.elemento, chi: u.id, il: U.ora(), sospeso: false, n: ++n }; t[g.id] = g; fatti.push(g.id); }); });
@@ -732,7 +734,7 @@
       l.forEach((g) => { docs[g.lavagna.id] = Object.assign({ app: 'iris' }, g.lavagna); docs[g.board.id] = Object.assign({ app: 'zeno' }, g.board); [[g.lavagna.id, g.board.id], [g.board.id, g.lavagna.id]].forEach(([a, b]) => { (vicini[a] = vicini[a] || new Set()).add(b); }); });
       const ids = Object.keys(docs), metti = (doc, chi, r) => { (dentro[chi] = dentro[chi] || {})[doc] = r; }; mem.forEach((m) => { if (docs[m.documento]) metti(m.documento, m.utente, m.ruolo); }); ids.forEach((id) => metti(id, tabD[id].proprietario, 'admin'));
       const ruolo = (chi, doc) => (dentro[chi] || {})[doc], out = {}, meno = (a, b) => (livello(a) <= livello(b) ? a : b);
-      const avviso = (tipo, chi, doc, da, perche) => { const k = chi + '|' + doc; if (chi === u.id || out[k] || ruolo(chi, doc) || livello(docs[doc].ruolo) < 1) return; out[k] = { tipo, persona: chi, documento: doc, da, ruolo: meno(ruolo(chi, da) || 'lettore', 'editor'), perche }; };
+      const avviso = (tipo, chi, doc, da, perche) => { const k = chi + '|' + doc; if (chi === u.id || out[k] || !dentro[chi] || ruolo(chi, doc) || livello(docs[doc].ruolo) < 1) return; out[k] = { tipo, persona: chi, documento: doc, da, ruolo: meno(ruolo(chi, da) || 'lettore', 'editor'), perche }; };
       for (const g of l) {
         if (!g.elemento || g.tipo === 'scheda') continue; const b = await leggiZ(g.board.id), nome = (b.elementi[g.elemento] || {}).nome || '';
         Object.values(b.colonne).filter((c) => c.tipo === 'persona' && !c.eliminato).forEach((c) => ((b.celle[g.elemento + '|' + c.id] || {}).v || []).forEach((chi) => { if (g.tipo === 'lavagna') avviso('serve', chi, g.lavagna.id, g.board.id, 'È owner di "' + nome + '", che ha questa lavagna collegata'); else avviso('serve', chi, g.board.id, g.lavagna.id, 'È owner di "' + nome + '", che è in questa board'); }));
@@ -768,7 +770,7 @@
     async rispondi(docId, persona, ruolo) {
       const g = await gestione(docId, 'admin'), k = docId + '|' + persona; if (ruolo && ruolo !== 'lettore' && ruolo !== 'editor') throw errore('ruolo', 'Una richiesta si accetta come Editor o come Lettore'); if (g.d.eliminato) throw errore('cestino', 'Il documento è nel cestino: ripristinalo per invitare');
       let c = false; await mutaTab('richieste', (t) => { if (!t[k] || t[k].stato !== 'chiesta') return; c = true; if (ruolo) delete t[k]; else Object.assign(t[k], { stato: 'rifiutata', il: U.ora() }); }); if (!c) throw errore('assente', 'La richiesta non c\'è più');
-      if (ruolo) { await mutaTab('membri', (m) => { m[k] = { documento: docId, utente: persona, ruolo, dal: U.ora() }; }); await annota(docId, g, 'invita', 'Richiesta di accesso di ' + nomeDi((await tab('profili'))[persona]) + ' accettata, come ' + NOMI_RUOLI[ruolo]); avvisa('membri', { doc: docId }); avvisa('legami', {}); }
+      if (ruolo) { await mutaTab('membri', (m) => { if (!m[k] || livello(m[k].ruolo) < livello(ruolo)) m[k] = { documento: docId, utente: persona, ruolo, dal: U.ora() }; }); /* nel frattempo può aver avuto un ruolo più alto: non lo perde */ await annota(docId, g, 'invita', 'Richiesta di accesso di ' + nomeDi((await tab('profili'))[persona]) + ' accettata, come ' + NOMI_RUOLI[ruolo]); avvisa('membri', { doc: docId }); avvisa('legami', {}); }
       avvisa('richieste', { doc: docId });
     }
   };

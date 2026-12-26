@@ -51,8 +51,8 @@
       async crea(id, nome, b) {
         const avvio = await scegliPartenza(nome); if (avvio === null) return; if (b) b.disabled = true;
         try {
-          const d = await D.documenti.crea('iris', avvio.titolo, avvio.da); await D.legami.crea('lavagna', d.id, doc.id, [{ oggetto: '', elemento: id || '' }]);
-          await M.leggi(); await N.Shell.versoApp('iris', 'd/' + d.id, b);
+          const d = await D.documenti.crea('iris', avvio.titolo, avvio.da); await N.Insieme.lega('lavagna', d.id, doc.id, id, d.id);
+          await M.leggi(); await N.Insieme.dopoLegame(doc.id); await N.Shell.versoApp('iris', 'd/' + d.id, b);
         } catch (e) { UI.errore(e); } finally { if (b && b.isConnected) b.disabled = false; }
       },
       apri: (g, b) => (g.lavagna.ruolo ? N.Shell.versoApp('iris', 'd/' + g.lavagna.id, b) : N.Insieme.senzaAccesso(g.lavagna.id, 'iris')),
@@ -101,7 +101,7 @@
 
   /* la lavagna gemella di una board nuova: template della coppia, titolo ricavato da quello della board */
   async function creaGemella(d, c) {
-    const lav = await D.documenti.crea('iris', N.Insieme.titoloGemello(d.titolo, c.nomeModello, c.nomeTemplate), c.famiglia + '/' + c.variante); await D.legami.crea('coppia', lav.id, d.id, [{ oggetto: '', elemento: '' }]);
+    const lav = await D.documenti.crea('iris', N.Insieme.titoloGemello(d.titolo, c.nomeModello, c.nomeTemplate), c.famiglia + '/' + c.variante); await N.Insieme.lega('coppia', lav.id, d.id, '', lav.id);
     UI.toast('Creata anche la lavagna gemella "' + lav.titolo + '" in iris', '', { testo: 'Apri in iris', fai: () => N.Shell.versoApp('iris', 'd/' + lav.id) }, { durata: 8 }); return lav;
   }
 

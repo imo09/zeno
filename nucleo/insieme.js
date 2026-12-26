@@ -71,20 +71,22 @@
   const leggi = async (docId) => { const [a, r] = await Promise.all([D.accessi.avvisi(docId || '').catch(() => []), D.accessi.richieste(docId || '').catch(() => [])]); return { avvisi: a, richieste: r }; };
   /* dentro la finestra Condividi di un documento */
   Insieme.monta = async (el, docId, dopo) => { if (!S().collegate() || !D.accessi) return; const x = await leggi(docId); if (el.isConnected) riquadro(el, x.richieste, x.avvisi, dopo); };
-  /* appena nasce un legame: se a qualcuno manca un accesso che gli serve, lo si dice subito a chi può rimediare */
+  /* il legame di un documento appena creato per questo: se non riesce, il documento nuovo (`nato`) non resta in giro da solo */
+  Insieme.lega = async (tipo, lavagna, board, elemento, nato) => { try { return await D.legami.crea(tipo, lavagna, board, [{ oggetto: '', elemento: elemento || '' }]); } catch (e) { try { await D.documenti.elimina(nato); await D.documenti.distruggi(nato); } catch (x) { /* resta nel cestino */ } throw e; } };
+  /* appena nasce un legame: se a qualcuno manca un accesso che gli serve, lo si dice subito a chi può rimediare. Si conclude quando la finestra si chiude */
   Insieme.dopoLegame = async (docId) => {
     const a = (await D.accessi.avvisi(docId).catch(() => [])).filter((x) => x.tipo === 'serve'); Insieme.segnala(true); if (!a.length || !S().doc) return;
-    const w = UI.modale('<h2>Accessi da sistemare</h2><p class="muted">Il collegamento c\'è. Qualcuno però non può aprire il documento collegato: scegli se invitarlo.</p><div data-el></div><div class="azioni"><button class="btn" data-x>Chiudi</button></div>', { classe: 'media' });
-    const el = w.el.querySelector('[data-el]'); riquadro(el, [], a, () => { if (!a.length) w.chiudi(); });
+    return new Promise((fine) => { const w = UI.modale('<h2>Accessi da sistemare</h2><p class="muted">Il collegamento c\'è. Qualcuno però non può aprire il documento collegato: scegli se invitarlo.</p><div data-el></div><div class="azioni"><button class="btn" data-x>Chiudi</button></div>', { classe: 'media', chiusa: fine });
+      const el = w.el.querySelector('[data-el]'); riquadro(el, [], a, () => { if (!a.length) w.chiudi(); }); });
   };
   /* il segno sulla barra: su "Condividi" per il documento aperto, su "iris + zeno" per tutti. Si rilegge al più ogni due minuti, prima se si apre un altro documento */
-  let letto = 0, di = '', dove = '', ultimo = { avvisi: [], richieste: [] }, inCorso = null;
+  let letto = 0, di = '', dove = '', ultimo = { avvisi: [], richieste: [] }, inCorso = null, poi = 0;
   const mostraSegni = () => {
     const doc = S().doc, conta = (f) => ultimo.richieste.filter(f).length + ultimo.avvisi.filter((a) => a.tipo === 'serve' && f(a)).length, tutti = conta(() => true), qui = doc ? conta((x) => x.documento.id === doc.id || (x.da && x.da.id === doc.id)) : 0;
     const c = U.$('#top [data-c=condividi]'), s = U.$('#selapp [data-pos=insieme]'); if (c) { c.classList.toggle('punto', !!qui); c.title = qui ? 'Accessi da sistemare' : ''; } if (s) { s.classList.toggle('punto', !!tutti); s.title = tutti ? 'Accessi da sistemare' : ''; } Insieme.daSistemare = tutti;
   };
   Insieme.segnala = async (ora) => {
-    if (!S().utente || S().ospite || !S().collegate()) return; if (di !== S().utente.id) { di = S().utente.id; letto = 0; ultimo = { avvisi: [], richieste: [] }; } mostraSegni(); const qui = (S().doc || {}).id || '', altro = !!qui && qui !== dove; if (qui) dove = qui; if (!ora && Date.now() - letto < (altro ? 3000 : 120000)) return; if (inCorso) return inCorso; letto = Date.now();
+    if (!S().utente || S().ospite || !S().collegate()) return; if (di !== S().utente.id) { di = S().utente.id; letto = 0; ultimo = { avvisi: [], richieste: [] }; } mostraSegni(); const qui = (S().doc || {}).id || '', altro = !!qui && qui !== dove; dove = qui; const da = Date.now() - letto; if (!ora && da < (altro ? 3000 : 120000)) { /* un altro documento, ma si è appena letto: si rilegge tra poco, non mai */ if (altro && !poi) poi = setTimeout(() => { poi = 0; Insieme.segnala(true); }, 3000 - da); return; } if (inCorso) return inCorso; letto = Date.now();
     inCorso = leggi('').then((x) => { ultimo = x; mostraSegni(); }).catch(() => { /* i segni sono un di più */ }).then(() => { inCorso = null; }); return inCorso;
   };
   D.on((m) => { if (m && m.cosa === 'richieste') Insieme.segnala(true); });
