@@ -1,6 +1,6 @@
 // prove/nuvola.js - prove di zeno con il server comune (repository iris, cartella server/). Prima: nel repository iris
 // `cd server && npx wrangler dev --port 8787` con .dev.vars (EMAIL_PROVA=1, ORIGINI=http://localhost:8124, GIURISDIZIONE=no),
-// e qui `python3 -m http.server 8124`. Uso: node prove/nuvola.js
+// e qui `python3 -m http.server 8124`. Uso: node prove/nuvola.js  (con altre porte: ZENO_URL=http://localhost:8795/ API=http://localhost:8788 node prove/nuvola.js)
 const { chromium } = require('playwright');
 const SITO = process.env.ZENO_URL || 'http://localhost:8124/', API = process.env.API || 'http://localhost:8787';
 const falliti = [], errori = []; let n = 0;
@@ -16,6 +16,8 @@ const seme = Date.now().toString(36);
     await ctx.addInitScript((api) => { try { localStorage.setItem('np:api', api); } catch (e) { /* */ } }, API);
     /* in locale ogni contesto ha un suo indirizzo, per non incappare nel freno per IP */
     await ctx.route(API + '/**', (r) => r.continue({ headers: Object.assign({}, r.request().headers(), { 'cf-connecting-ip': ip }) }));
+    /* la regola di sicurezza della pagina ammette il server locale sulla porta 8787: se la prova ne usa un'altra (API=...), la pagina arriva con quella porta nella regola */
+    if (API !== 'http://localhost:8787') await ctx.route((u) => u.origin + u.pathname === SITO || u.origin + u.pathname === SITO + 'index.html', async (r) => { const risp = await r.fetch(); r.fulfill({ response: risp, body: (await risp.text()).split('localhost:8787').join(new URL(API).host) }); });
     return ctx;
   };
   const pagina = async (ctx) => { const p = await ctx.newPage(); p.on('pageerror', (e) => errori.push('PAGEERR ' + e.message)); p.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|WebSocket connection|ERR_/.test(m.text())) errori.push('CONS ' + m.text()); }); return p; };
@@ -123,6 +125,22 @@ const seme = Date.now().toString(36);
     uguali(r.viste, 'Le mie attività|Costi e ricevute|Piano per mesi', 'viste salvate'); vero(r.visteOk, 'viste legate alle colonne'); uguali(r.ritardi, true, 'un elemento in ritardo'); uguali(await righe(a), 14, 'righe a schermo');
   });
   await prova('Esci: torna la schermata di accesso', async () => { await a.evaluate(async () => { await N.D.accesso.esci(); N.Shell.utente = null; N.Shell.vai(''); N.Shell.disegna(); }); await a.waitForSelector('.acard'); uguali(await a.evaluate(() => localStorage.getItem('np:token')), null, 'gettone tolto'); });
+
+  console.log('Accesso con la password e lasciapassare in arrivo');
+  const ep = 'pia-' + seme + '@esempio.it', PW = 'Tre parole a caso', cp = await contesto(), pp = await pagina(cp);
+  await prova('dopo il codice e il nome viene il passo "Imposta una password"; poi si entra con email e password, e l\'errore è uno solo', async () => {
+    await pp.goto(SITO); await pp.waitForSelector('.acard'); await pp.fill('[name=email]', ep);
+    const [risp] = await Promise.all([pp.waitForResponse((r) => r.url() === API + '/rpc' && (r.request().postData() || '').includes('accesso.inviaCodice')), pp.getByRole('button', { name: 'Ricevi il codice' }).click()]); await pp.waitForSelector('[name=c]'); await pp.fill('[name=c]', (await risp.json()).r.codiceProva);
+    await pp.waitForSelector('.modale input', { timeout: 8000 }); await pp.fill('.modale input', 'Pia'); await pp.getByRole('button', { name: 'Salva' }).click(); await pp.waitForSelector('.acard .apasso'); await pp.fill('.acard [name=nuova]', PW); await pp.fill('.acard [name=conferma]', PW); await pp.locator('.acard [data-ok]').click();
+    await pp.waitForSelector('.guscio', { timeout: 10000 }); uguali(await pp.evaluate(() => N.Shell.utente.haPassword + ',' + N.Shell.cfg.app), 'true,zeno', 'password impostata');
+    await pp.locator('.me').click(); await pp.locator('.pop .menu button', { hasText: /^Esci$/ }).click(); await pp.waitForSelector('.acard'); await pp.fill('[name=password]', 'non è questa'); await pp.getByRole('button', { name: 'Accedi' }).click(); await attendi(async () => (await pp.locator('.aerr').innerText().catch(() => '')) === 'Email o password non corretti', 'errore unico', 10000);
+    await pp.fill('[name=password]', PW); await pp.getByRole('button', { name: 'Accedi' }).click(); await pp.waitForSelector('.guscio', { timeout: 10000 }); uguali(await pp.evaluate(() => N.D.accesso.sessioni().then((l) => l.find((x) => x.questa).app)), 'zeno', 'sessione di zeno tra i dispositivi');
+  });
+  await prova('lasciapassare in arrivo: #/passa/<gettone> fa entrare la stessa persona, toglie il gettone dall\'indirizzo e vale una volta sola', async () => {
+    const g = await pp.evaluate(() => N.D.accesso.lasciapassare('zeno').then((r) => r.gettone)); vero(/^[A-Za-z0-9._~-]{20,}$/.test(g), 'gettone');
+    const c2 = await contesto(), q = await pagina(c2); await q.goto(SITO + '#/passa/' + g); await q.waitForSelector('.guscio', { timeout: 10000 }); uguali(await q.evaluate(() => location.hash + ' ' + N.Shell.utente.email), '#/ ' + ep, 'dentro, con l\'indirizzo pulito'); uguali(await q.evaluate(() => !!localStorage.getItem('np:token')), true, 'persistente come la sessione di partenza'); await c2.close();
+    const c3 = await contesto(), z = await pagina(c3); await z.goto(SITO + '#/passa/' + g); await z.waitForSelector('.acard'); vero(/Il passaggio dall'altra app non è più valido/.test(await z.locator('#passo .nota').innerText()), 'già usato: accesso normale, con la spiegazione'); await c3.close(); await cp.close();
+  });
 
   await b.close();
   if (errori.length) console.log('\nErrori in console:\n  ' + Array.from(new Set(errori)).slice(0, 12).join('\n  '));
