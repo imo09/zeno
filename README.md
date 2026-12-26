@@ -4,5 +4,24 @@ Board di lavoro di nautargo, PWA statica pubblicata con GitHub Pages su `zeno.na
 
 - `nucleo/`: guscio comune a iris, identico nei due repository (accesso, impostazioni, aiuto, stile, strato dati). Il server comune sta nel repository iris, cartella `server/`.
 - `versione.js`: l'unico punto in cui si scrivono nome e versione.
-- Stato, scelte e cose da fare: `iris-zeno-handoff-0.5.md` nel repository iris.
-- Prove (serve Playwright; prima `python3 -m http.server 8124` dalla radice): `node prove/fumo.js` (modalità prova), `node prove/nuvola.js` (con il server locale acceso), `node prove/contrasti.js`, `node prove/guscio.js` (dotazione comune).
+- `js/modelli.js`: catalogo dei modelli (otto board pronte e la board di esempio "Trasloco"), scritti come elenchi di operazioni; `js/partenze.js`: striscia dei modelli nella pagina iniziale, finestra "Nuova board", benvenuto a pagina iniziale vuota.
+- `privacy.html`: informativa sulla privacy, uguale nelle due app. `sw.js`: elenco dei file tenuti per l'uso senza rete, informativa compresa.
+- Sicurezza della pagina: `index.html` e `privacy.html` dichiarano la regola di sicurezza dei contenuti in un `meta`. Il divieto di mostrare l'app nella cornice di un altro sito (`frame-ancestors`) vale solo come intestazione del server, e GitHub Pages non permette di aggiungerne: per questo `nucleo/avvio.js` controlla `window.top` e dentro una cornice l'app non parte. `connect-src` ammette anche il server locale sulla porta 8787: serve allo sviluppo in locale e alle prove, che usano la pagina così com'è.
+- Stato e scelte fino alla 0.5: `iris-zeno-handoff-0.5.md` nel repository iris. Piano della 0.7 e delle versioni seguenti: `iris-zeno-piano-0.7.md`, sempre nel repository iris.
+
+## Novità della 0.7
+
+1. **Punti di partenza**: catalogo di modelli pronti, striscia nella pagina iniziale, benvenuto a pagina iniziale vuota con "Apri un esempio completo" (creato solo su richiesta).
+2. **Accesso**: password accanto al codice via email, "Resta collegato", dispositivi collegati nel Profilo, passaggio tra zeno e iris dal selettore nella barra.
+3. **Ruoli**: Admin, Editor e Lettore; uno degli Admin è il titolare, che può cedere la board. "Condividi" invita per email e mostra inviti in attesa, link e attività di gestione.
+4. **Lettura con il link**: chi apre il link di un invito o un link di lettura vede la board senza conto, con nomi e immagini dei collaboratori e mai le email; apre il dettaglio e scarica gli allegati; non vede commenti e storico, non esporta, e sul suo dispositivo non resta nulla. Un Admin la spegne da "Condividi".
+5. **Gestione piattaforma**, per il master indicato nella configurazione del server: documenti con i soli dati di gestione, persone e ruoli, "Registro del master".
+6. **Commenti**: il testo lo cambia solo l'autore; elimina l'autore o un Admin.
+
+## Prove
+
+Con Playwright installato, dalla radice.
+
+- `node prove/guscio.js` e `node prove/contrasti.js`: dotazione comune, le stesse di iris; servono i file da sole (`prove/aiuto.js`).
+- `node prove/fumo.js`: la board in modalità prova. Prima `python3 -m http.server 8124` dalla radice (con un'altra porta: `ZENO_URL=http://localhost:8795/ node prove/fumo.js`).
+- `node prove/nuvola.js`: con il server locale acceso (repository iris, `server/README.md`) e le pagine servite come sopra; con altre porte `ZENO_URL=http://localhost:8795/ API=http://localhost:8788 node prove/nuvola.js`.

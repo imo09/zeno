@@ -1,15 +1,16 @@
 /* zeno - import ed export CSV in formato italiano (punti 153, 181): separatore ";", decimali con ",",
    date gg/mm/aaaa, BOM UTF-8 per Excel. I sotto-elementi seguono il loro elemento, con la colonna "Elemento padre".
-   In fondo: le scadenze come file .ics, per portarle in un calendario (legame leggero, senza server). */
+   In fondo: le scadenze come file .ics, per portarle in un calendario (legame leggero, senza server).
+   Esporta chi è nel documento (Admin, Editor, Lettore), importa chi lo modifica; chi legge con un link né l'uno né l'altro. */
 (function (N) {
   'use strict';
   const U = N.U, UI = N.UI, esc = U.esc;
   const Z = N.Z = N.Z || {};
 
-  /* Excel legge come formula un testo che comincia con = + - @: uno spazio davanti lo lascia testo (in lettura si toglie) */
+  /* Excel legge come formula un testo che comincia con = + - @: uno spazio davanti lo lascia testo (in lettura si toglie).
+     Vale anche per l'intestazione: i nomi delle colonne li scrivono le persone */
   const TESTUALI = ['testo', 'link', 'stato', 'dropdown', 'persona'];
-  const sicuro = (s) => /^[=+\-@]/.test(String(s == null ? '' : s)) ? ' ' + s : s;
-  const pulito = (s) => String(s == null ? '' : s).replace(/^ (?=[=+\-@])/, '');
+  const sicuro = U.csvSicuro, pulito = U.csvPulito;
   /* Excel salva "CSV (delimitato dal separatore di elenco)" in Windows-1252: se il file non è UTF-8 valido si legge così */
   const leggiCsv = async (f) => { const buf = await f.arrayBuffer(); try { return new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch (e) { return new TextDecoder('windows-1252').decode(buf); } };
 
@@ -17,7 +18,7 @@
     leggiFile: leggiCsv,
     righe(B, ctx, visibili, scelti) {
       const cols = B.colonne();
-      const out = [['Gruppo', 'Nome', 'Elemento padre'].concat(cols.map((c) => c.nome), ['Descrizione'])];
+      const out = [['Gruppo', 'Nome', 'Elemento padre'].concat(cols.map((c) => sicuro(c.nome)), ['Descrizione'])];
       const riga = (g, e, padre) => out.push([sicuro(g.nome), sicuro(e.nome), padre ? sicuro(padre.nome) : ''].concat(cols.map((c) => { const v = Z.T[c.tipo].csv(B.valore(e.id, c), c, ctx); return TESTUALI.includes(c.tipo) ? sicuro(v) : v; }), [sicuro(e.descrizione || '')]));
       B.gruppi().forEach((g) => (visibili ? visibili(g.id) : B.elementi(g.id)).forEach((e) => {
         const figli = B.figli(e.id);
@@ -27,6 +28,7 @@
       return out;
     },
     esporta(B, ctx, doc, visibili, scelti) {
+      if (!B.permessi.esporta) return;
       const r = Z.csv.righe(B, ctx, visibili, scelti);
       U.scarica(U.csvScrivi(r), (doc.titolo || 'board').replace(/[^\w\- àèéìòù]+/gi, '').trim() + ' - ' + U.data(U.oggi()).replace(/\//g, '-') + '.csv', 'text/csv;charset=utf-8');
       UI.toast((r.length - 1) + ' righe esportate');
@@ -62,6 +64,7 @@
       return { ops, stat };
     },
     async importa(B, ctx) {
+      if (!B.puoModificare) return;
       const [f] = await U.scegliFile('.csv,text/csv'); if (!f) return;
       let righe;
       try { righe = U.csvLeggi(await leggiCsv(f)).map((r) => r.map(pulito)); } catch (er) { return UI.errore(new Error('Non riesco a leggere il file: ' + (er.message || 'formato non riconosciuto'))); }
@@ -119,6 +122,7 @@
     },
     /* gli elementi non completati della vista (con i loro sotto-elementi) che hanno una data */
     dellaBoard(B, ctx, doc, visibili) {
+      if (!B.permessi.esporta) return [];
       const cols = B.colonne(), st = B.calc.colonnaStato ? B.dati.colonne[B.calc.colonnaStato] : null, pers = cols.filter((c) => c.tipo === 'persona'), out = [];
       const url = location.href.split('#')[0] + '#/d/' + doc.id;
       const uno = (g, e, padre) => {

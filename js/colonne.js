@@ -44,7 +44,8 @@
       mostra: (v, col, ctx) => (v || []).length ? '<span class="avs">' + v.slice(0, 3).map((id) => UI.avatar(ctx.profilo(id), 24)).join('') + (v.length > 3 ? '<span class="chip">+' + (v.length - 3) + '</span>' : '') + (v.length === 1 ? '<span class="pn">' + esc(nomePers(v[0], ctx).split(' ')[0]) + '</span>' : '') + '</span>' : '<span class="avvuoto">' + UI.ico('user') + '</span>',
       confronta: (a, b, col, ctx) => T.persona.csv(a, col, ctx).localeCompare(T.persona.csv(b, col, ctx), 'it'),
       csv: (v, col, ctx) => (v || []).map((id) => nomePers(id, ctx)).join(', '),
-      daCsv: (s, col, ctx) => { const n = String(s || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean); const ids = ctx.membri().filter((m) => n.includes(String(m.nome).toLowerCase()) || n.includes(String(m.email).toLowerCase())).map((m) => m.utente); return ids.length ? ids : null; },
+      /* le persone si riconoscono dal nome; dall'email solo per chi la vede (gli Admin, e ognuno la propria) */
+      daCsv: (s, col, ctx) => { const n = String(s || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean); const ids = ctx.membri().filter((m) => (!!m.nome && n.includes(String(m.nome).toLowerCase())) || (!!m.email && n.includes(String(m.email).toLowerCase()))).map((m) => m.utente); return ids.length ? ids : null; },
       vuoto: (v) => !v || !v.length,
       piede: (vals, col, ctx) => { const s = Array.from(new Set([].concat.apply([], vals.map((v) => v || [])))); return s.length ? '<span class="avs">' + s.slice(0, 4).map((id) => UI.avatar(ctx.profilo(id), 22)).join('') + (s.length > 4 ? '<span class="chip">+' + (s.length - 4) + '</span>' : '') + '</span>' : ''; }
     },
