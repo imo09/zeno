@@ -12,7 +12,7 @@
     { id: 'ruoliboard', titolo: 'Ruoli nella board', breve: 'Che cosa fa nella board ciascun ruolo: Admin, Editor, Lettore e chi legge con un link.',
       serve: 'Sapere che cosa aspettarti quando apri una board e che cosa vedrà chi inviti.',
       come: 'Accanto all\'avanzamento leggi il tuo ruolo. Admin ed Editor modificano tutto: elementi, colonne, gruppi, etichette, allegati, import da CSV e Cestino della board. Il Lettore guarda, commenta, esporta e salva le sue viste. Chi legge con un link, senza conto, guarda soltanto.',
-      opzioni: 'Con il link di lettura si vedono Tabella, Kanban, Calendario e Timeline, si cerca, si filtra, si ordina e si apre il dettaglio di un elemento, con i suoi allegati. La board si aggiorna da sola mentre gli altri lavorano.',
+      opzioni: 'Con il link di lettura si vedono Tabella, Kanban, Calendario e Timeline, si cerca, si filtra, si ordina e si apre il dettaglio di un elemento, con i suoi allegati. La board si aggiorna da sola mentre gli altri lavorano; se in troppi leggono insieme con il link, a chi arriva dopo si aggiorna ogni 30 secondi invece che subito.',
       esempio: 'Mandi il link di lettura a un fornitore: segue l\'avanzamento del lavoro senza registrarsi e senza poter cambiare nulla.',
       attenzione: 'Chi legge con un link non vede commenti, storico e log attività, non esporta, non salva viste e non ha "Le mie attività"; dei collaboratori vede nome e immagine, mai l\'email. Se la lettura viene spenta o il link ritirato, la board si chiude e lo dice. Inviti, ruoli e link si gestiscono da Condividi.' },
     { id: 'modello', titolo: 'Modelli', breve: 'Otto board pronte da cui partire, con gruppi, colonne e viste già impostati, con o senza righe di esempio.',

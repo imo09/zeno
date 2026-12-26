@@ -11,7 +11,7 @@
     constructor(doc, utente) {
       this.id = doc.id; this.doc = doc; this.utente = utente; this.dati = null; this.coda = []; this.inviando = false;
       this.conflitti = []; this.nonInviate = []; this.asc = []; this.cambiate = new Set();
-      this.inVolo = 0; this.tentativi = 0; this.ritento = null;
+      this.inVolo = 0; this.tentativi = 0; this.ritento = null; this.giro = 0; this.lettaIl = 0;
       this.io = utente ? utente.id : null; this.permessi = N.Shell.permessi(doc);
       this.chiaveCoda = this.io ? 'zcoda:' + this.io + ':' + doc.id : null;
     }
@@ -23,9 +23,13 @@
     leggiCoda() { if (!this.scrive) return []; try { return JSON.parse(sessionStorage.getItem(this.chiaveCoda) || '[]'); } catch (e) { return []; } }
     salvaCoda() { if (!this.scrive) return; try { sessionStorage.setItem(this.chiaveCoda, JSON.stringify(this.coda)); } catch (e) { /* */ } N.Sync.imposta({ attesa: this.coda.length }); }
 
+    /* legge la board dal server e ci rimette sopra le modifiche locali ancora in coda (quelle già inviate sono nella risposta, le altre
+       restano in coda: nessuna si perde e nessuna parte due volte). Le letture possono accavallarsi (avviso di un altro, fine di un invio,
+       riconnessione): vale l'ultima partita, e una risposta più vecchia che arriva dopo non la sovrascrive */
     async carica() {
-      const server = Z.sana(await D.zeno.carica(this.id));
-      const prima = this.dati;
+      const giro = ++this.giro, server = Z.sana(await D.zeno.carica(this.id));
+      if (giro !== this.giro && this.dati) return this;
+      const prima = this.dati; this.lettaIl = Date.now();
       this.coda = this.leggiCoda();
       this.coda.forEach((op) => Board.applica(server, op, this.io));
       this.cambiate = new Set();

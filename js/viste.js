@@ -646,11 +646,29 @@
     let eraOffline = N.Sync.offline;
     const suSync = () => { if (eraOffline === N.Sync.offline) return; eraOffline = N.Sync.offline; if (!N.Sync.offline && !chiuso) { B.svuota(); if (!B.coda.length) ricarica(); } };
     N.Sync.on(suSync);
-    /* l'ospite che torna sulla scheda rilegge la board: recupera ciò che è cambiato mentre non guardava, anche se il tempo reale
-       nel frattempo è caduto, e si accorge se il link non vale più */
+    /* dopo un tratto senza tempo reale gli avvisi degli altri possono essersi persi: la board si rilegge da sola. Se ci sono modifiche
+       locali in coda partono prima quelle, e l'invio rilegge alla fine: non si perdono e non partono due volte. Chi sta scrivendo non
+       viene interrotto: ricarica() aspetta che abbia finito */
+    function riallinea() { if (chiuso || N.Sync.offline) return; if (B.coda.length || B.inviando) B.svuota(); else ricarica(); }
+    /* all'apertura la board è letta prima che la connessione sia pronta: se nel frattempo il documento è cambiato, si rilegge */
+    async function confronta() { let d = null; try { d = await D.documenti.apri(doc.id); } catch (e) { return; } if (!chiuso && d && d.modificato !== doc.modificato) riallinea(); }
+    /* tempo reale della board: con il server è la connessione del documento (la stessa della presenza), che si riapre da sola dopo
+       una caduta. In modalità prova gli avvisi passano tra le schede dello stesso browser e non c'è una connessione da seguire */
+    const ch = N.Nuvola && N.Nuvola.canale ? N.Nuvola.canale(doc.id) : null; let caduta = false, prima = true;
+    const staccaCh = ch ? ch.on((m) => {
+      if (chiuso) return;
+      if (m.t === 'chiuso') caduta = true;
+      else if (m.t === 'aperto') { if (caduta) { caduta = false; prima = false; riallinea(); } else if (prima) { prima = false; confronta(); } }
+    }) : null;
+    if (ch && ch.aperto) { prima = false; confronta(); }
+    /* l'ospite che torna sulla scheda rilegge la board: recupera ciò che è cambiato mentre non guardava e si accorge se il link non
+       vale più. Finché resta senza tempo reale (oltre il numero massimo di ospiti collegati la connessione è rifiutata) la rilegge
+       a intervalli regolari, solo a scheda visibile */
     let ultimoRitorno = 0;
     const suRitorno = () => { if (chiuso || document.visibilityState !== 'visible' || N.Sync.offline || Date.now() - ultimoRitorno < 5000) return; ultimoRitorno = Date.now(); ricarica(); };
     if (osp) document.addEventListener('visibilitychange', suRitorno);
+    const ogni = Math.max(200, +Z.RILETTURA || 30000);
+    const giro = osp && ch ? setInterval(() => { if (chiuso || ch.aperto || document.visibilityState !== 'visible' || N.Sync.offline || Date.now() - B.lettaIl < ogni / 2) return; ricarica(); }, ogni) : null;
     let larghezza = innerWidth;
     const suRidim = U.debounce(() => { if (chiuso || innerWidth === larghezza) return; larghezza = innerWidth; UI.chiudiPop(); barra(); disegnaCorpo(); }, 200);
     addEventListener('resize', suRidim);
@@ -659,7 +677,7 @@
     if (daAprire && B.dati.elementi[daAprire]) { const e0 = B.dati.elementi[daAprire]; if (e0.padre) { V.aperti[e0.padre] = true; disegnaCorpo(); } apri(daAprire); }
     if (B.coda.length) B.svuota();
     return {
-      chiudi() { chiuso = true; clearTimeout(attesa); UI.chiudiPop(); stacca(); removeEventListener('resize', suRidim); document.removeEventListener('visibilitychange', suRitorno); N.Sync.asc = N.Sync.asc.filter((f) => f !== suSync); Z.dettaglio.chiudi(true); N.Sync.imposta({ attesa: 0 }); }
+      chiudi() { chiuso = true; clearTimeout(attesa); UI.chiudiPop(); stacca(); removeEventListener('resize', suRidim); document.removeEventListener('visibilitychange', suRitorno); clearInterval(giro); if (staccaCh) staccaCh(); if (ch) ch.chiudi(); N.Sync.asc = N.Sync.asc.filter((f) => f !== suSync); Z.dettaglio.chiudi(true); N.Sync.imposta({ attesa: 0 }); }
     };
   };
 })(window.N = window.N || {});
