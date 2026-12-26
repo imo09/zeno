@@ -667,7 +667,7 @@
     let ultimoRitorno = 0;
     const suRitorno = () => { if (chiuso || document.visibilityState !== 'visible' || N.Sync.offline || Date.now() - ultimoRitorno < 5000) return; ultimoRitorno = Date.now(); ricarica(); };
     if (osp) document.addEventListener('visibilitychange', suRitorno);
-    const ogni = Math.max(200, +Z.RILETTURA || 30000);
+    const ogni = Math.max(200, +Z.RILETTURA || 30000); /* 30 secondi; le prove lo accorciano con Z.RILETTURA */
     const giro = osp && ch ? setInterval(() => { if (chiuso || ch.aperto || document.visibilityState !== 'visible' || N.Sync.offline || Date.now() - B.lettaIl < ogni / 2) return; ricarica(); }, ogni) : null;
     let larghezza = innerWidth;
     const suRidim = U.debounce(() => { if (chiuso || innerWidth === larghezza) return; larghezza = innerWidth; UI.chiudiPop(); barra(); disegnaCorpo(); }, 200);
