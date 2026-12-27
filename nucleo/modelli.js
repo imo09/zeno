@@ -1,10 +1,17 @@
-/* zeno - catalogo dei modelli: otto board pronte (gruppi, colonne, viste salvate, righe di esempio) e la board di esempio
-   "Trasloco". Ogni modello è scritto in forma breve e si compone in un elenco di operazioni nel formato di `scheletro`
-   (js/app.js): { t: 'crea', tab, dati } per gruppi, colonne, elementi e commenti, { t: 'cella', el, col, v } per i valori.
+/* nucleo - catalogo dei modelli di zeno: nove board pronte (gruppi, colonne, viste salvate, righe di esempio) e la board di esempio
+   "Trasloco". // su richiesta: zeno lo carica all'avvio, iris quando crea una board (la gemella di una lavagna, o quella a cui mandare
+   i post-it). Ogni modello è scritto in forma breve e si compone in un elenco di operazioni nel formato di `scheletro` (js/app.js di zeno):
+   { t: 'crea', tab, dati } per gruppi, colonne, elementi e commenti, { t: 'cella', el, col, v } per i valori.
    Dalle stesse operazioni si disegna l'anteprima in miniatura */
 (function (N) {
   'use strict';
-  const U = N.U, Z = N.Z = N.Z || {}, C = Z.COLORI;
+  const U = N.U, Z = N.Z = N.Z || {};
+  /* la palette di gruppi ed etichette e gli stati di una board nuova */
+  const C = Z.COLORI = ['#C9D1D3', '#EBC583', '#93CDBF', '#E2A098', '#B4C8E2', '#CBBDE2', '#C3DCA8', '#E9BDC8', '#F0DC9E', '#A3D0DE'];
+  Z.statoPredefinito = () => [
+    { id: 'o-da', nome: 'Da fare', colore: C[0] }, { id: 'o-in', nome: 'In corso', colore: C[1] },
+    { id: 'o-ok', nome: 'Fatto', colore: C[2], fatto: true }, { id: 'o-bl', nome: 'Bloccato', colore: C[3] }
+  ];
 
   /* etichette di stato più usate: [id, nome, colore, conta come completato] */
   const DA = ['da', 'Da fare', 0], IN = ['in', 'In corso', 1], OK = ['ok', 'Fatto', 2, true], BL = ['bl', 'Bloccato', 3];
@@ -116,6 +123,21 @@
         [2, 'Coordinamento ogni lunedì', { st: 'ok', tipo: ['dec'], riu: ['coord'], note: 'Alle 9:30, al massimo 30 minuti' }],
         [2, 'Email unica per i clienti', { st: 'ok', tipo: ['dec'], riu: ['cli'], note: 'Le richieste arrivano tutte lì' }],
         [2, 'Spesa per la fiera', { st: 'ok', tipo: ['dec'], riu: ['dir'], note: 'Approvata fino a 3.000,00 €' }]
+      ] },
+    { id: 'azioni', nome: 'Azioni', vista: 'tabella',
+      breve: 'Un elenco di azioni con chi le segue, la scadenza e la priorità. È la gemella di una retrospettiva.',
+      descrizione: 'Le azioni decise insieme: chi le segue, entro quando, a che punto sono.',
+      gruppi: [['Da fare', 1], ['Più avanti', 4]],
+      colonne: [
+        ['st', 'Stato', 'stato', { opzioni: [DA, IN, OK, BL], descrizione: 'Fatto conta come completato' }],
+        ['chi', 'Owner', 'persona'], ['sc', 'Scadenza', 'data'], ['pri', 'Priorità', 'valutazione'], ['note', 'Note', 'testo']],
+      viste: [{ nome: 'Le mie azioni', mie: true, filtri: [['st', 'nonuno', 'ok']] }, { nome: 'Per scadenza', filtri: [['st', 'nonuno', 'ok']], ordine: ['sc', 1] }],
+      righe: (x) => [
+        [0, 'Una sola cartella condivisa', { st: 'in', chi: x.io, sc: x.g(4), pri: 4, note: 'Dentro i documenti di tutti i progetti' }, { sotto: [['Struttura delle cartelle', { st: 'ok' }], ['Spostare i file', { st: 'in' }], ['Avvisare la squadra', { st: 'da' }]] }],
+        [0, 'Meno notifiche', { st: 'da', sc: x.g(7), pri: 3, note: 'Un riepilogo al giorno' }],
+        [0, 'Riunione breve il lunedì', { st: 'ok', chi: x.io, sc: x.g(-3), pri: 3 }],
+        [0, 'Modello per i verbali', { st: 'da', sc: x.g(10), pri: 2 }],
+        [1, 'Corso sul nuovo strumento', { st: 'da', pri: 2, note: 'Dopo la fine del trimestre' }]
       ] },
     { id: 'segnalazioni', nome: 'Segnalazioni', vista: 'kanban',
       breve: 'Problemi e richieste da valutare, assegnare e chiudere, con gravità e scadenza.',
@@ -352,5 +374,19 @@
   /* cosa contiene un modello, in parole: serve alla finestra "Nuova board" */
   const riassunto = (id) => { const m = trova(id); return { gruppi: m.gruppi.map((g) => g[0]), colonne: m.colonne.map((c) => c[1]), viste: (m.viste || []).map((v) => v.nome) }; };
 
-  Z.modelli = { elenco: MODELLI.map((m) => ({ id: m.id, nome: m.nome, breve: m.breve, vista: m.vista })), ESEMPIO: { id: ESEMPIO.id, nome: ESEMPIO.nome, breve: ESEMPIO.breve }, trova, componi, board, anteprima, miniatura, riassunto };
+  /* riempie una board appena creata con un modello, a nome di chi crea: gruppi, colonne ed elementi in un colpo solo e con il log vuoto, poi
+     ciò che lascia traccia nel log, la descrizione e le viste salvate. Se si ferma dopo la prima scrittura la board c'è: `manca` dice che cosa */
+  async function scrivi(d, id, esempi) {
+    const D = N.D, io = N.Shell.utente.id, x = componi(id, { esempi: esempi !== false, utente: io }); await D.zeno.importa(d.id, board(x.ops, io)); x.manca = '';
+    try {
+      if (x.dopo.length) { const e = await D.zeno.applica(d.id, x.dopo); if ((e.rifiutate || []).length || (e.conflitti || []).length) throw new Error('alcune modifiche di esempio non sono state accettate'); }
+      if (x.descrizione) await D.documenti.descrivi(d.id, x.descrizione);
+      for (const v of x.viste) await D.zeno.salvaVista(Object.assign({ board: d.id }, v));
+    } catch (e) { console.warn(e); x.manca = (e && e.message) || 'descrizione o viste salvate non sono arrivate'; }
+    return x;
+  }
+  /* board nuova da un modello, tutta o niente: se il contenuto non arriva la board non resta in elenco */
+  async function crea(titolo, id, esempi) { const D = N.D, d = await D.documenti.crea('zeno', titolo); try { await scrivi(d, id, esempi); } catch (e) { await D.documenti.elimina(d.id).catch(() => { /* resta vuota */ }); throw e; } return d; }
+
+  Z.modelli = { elenco: MODELLI.map((m) => ({ id: m.id, nome: m.nome, breve: m.breve, vista: m.vista })), ESEMPIO: { id: ESEMPIO.id, nome: ESEMPIO.nome, breve: ESEMPIO.breve }, trova, componi, board, scrivi, crea, anteprima, miniatura, riassunto };
 })(window.N = window.N || {});

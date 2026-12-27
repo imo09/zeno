@@ -5,8 +5,7 @@
   const U = N.U, UI = N.UI, esc = U.esc;
   const Z = N.Z = N.Z || {};
 
-  const COLORI = ['#C9D1D3', '#EBC583', '#93CDBF', '#E2A098', '#B4C8E2', '#CBBDE2', '#C3DCA8', '#E9BDC8', '#F0DC9E', '#A3D0DE'];
-  Z.COLORI = COLORI;
+  const COLORI = Z.COLORI; /* la palette sta in nucleo/modelli.js, comune alle due app */
   /* un colore che arriva dai dati finisce in uno stile: si accettano solo esadecimali (#rgb, #rrggbb) o quelli della palette */
   const colore = Z.colore = (c, predefinito) => typeof c === 'string' && (/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(c) || COLORI.includes(c)) ? c : (predefinito || COLORI[0]);
   /* indirizzo di un link: solo http, https e mailto; senza schema si intende https; ogni altro schema non diventa un link */
@@ -197,8 +196,4 @@
     }
   };
   /* "Fatto" conta come completato: è il valore che userà Meridian (punto 195) */
-  Z.statoPredefinito = () => [
-    { id: 'o-da', nome: 'Da fare', colore: COLORI[0] }, { id: 'o-in', nome: 'In corso', colore: COLORI[1] },
-    { id: 'o-ok', nome: 'Fatto', colore: COLORI[2], fatto: true }, { id: 'o-bl', nome: 'Bloccato', colore: COLORI[3] }
-  ];
 })(window.N = window.N || {});

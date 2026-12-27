@@ -41,7 +41,7 @@
   const emetti = (m) => asc.slice().forEach((f) => { try { f(m); } catch (e) { console.error(e); } });
 
   /* una scrittura che non arriva al server lo dice chiaro, con il rimedio: mai una perdita silenziosa */
-  const LETTURE = ['condivisione.links', 'file.url', 'iris.leggiVersione', 'zeno.avanzamento'];
+  const LETTURE = ['condivisione.links', 'file.url', 'iris.leggiVersione', 'zeno.avanzamento', 'accessi.avvisi', 'accessi.richieste', 'documenti.avvio', 'assistente.stato', 'assistente.consumi'];
   const scrive = (f) => f.indexOf('accesso.') !== 0 && !COPIA.includes(f) && !LETTURE.includes(f);
   const noRete = (f, causa) => errore('rete', scrive(f) ? 'Non salvato: ' + causa + '. Riprova quando torna la rete.' : causa.charAt(0).toUpperCase() + causa.slice(1) + ': riprova tra poco', { scrittura: scrive(f) });
   /* `gettone` sostituisce quello della sessione in uso (una stringa vuota: nessuno): serve alle chiamate che non riguardano
@@ -63,7 +63,7 @@
     return j.r;
   }
   /* le letture restano in copia sul dispositivo: se la rete manca si lavora sull'ultima copia */
-  const COPIA = ['documenti.elenca', 'documenti.apri', 'profilo.leggi', 'rubrica.elenca', 'condivisione.membri', 'zeno.carica', 'zeno.viste', 'zeno.mie', 'iris.commenti', 'iris.versioni'];
+  const COPIA = ['documenti.elenca', 'documenti.apri', 'profilo.leggi', 'rubrica.elenca', 'condivisione.membri', 'zeno.carica', 'zeno.viste', 'zeno.mie', 'iris.commenti', 'iris.versioni', 'zeno.schede', 'legami.documento', 'legami.tutti'];
   async function rpc(f, ...a) {
     const k = io && !lettura && COPIA.includes(f) ? 'nv:' + io.id + ':' + f + ':' + JSON.stringify(a) : null;
     try { const r = await chiama(f, a); if (k) KV.set(k, r).catch(() => { /* */ }); return r; }
@@ -186,11 +186,38 @@
   const D = { modo: 'nuvola', RUOLI: P.RUOLI, permessi: P.permessi };
   const via = (ns, nomi) => { D[ns] = D[ns] || {}; nomi.forEach((n) => { D[ns][n] = (...a) => rpc(ns + '.' + n, ...a); }); };
   via('rubrica', ['elenca', 'aggiungi', 'rimuovi']);
-  via('documenti', ['elenca', 'apri', 'crea', 'rinomina', 'descrivi', 'tocca', 'elimina', 'ripristina', 'distruggi']);
+  via('documenti', ['elenca', 'apri', 'crea', 'avvio', 'rinomina', 'descrivi', 'tocca', 'elimina', 'ripristina', 'distruggi']);
   via('condivisione', ['membri', 'invita', 'rinvia', 'cambiaRuolo', 'cedi', 'rimuovi', 'creaLink', 'links', 'revocaLink', 'usaLink', 'esci', 'lettura', 'linkLettura', 'registro']);
   via('master', ['documenti', 'registro']);
-  via('zeno', ['carica', 'applica', 'mie', 'avanzamento', 'importa', 'viste', 'salvaVista', 'eliminaVista']);
+  via('zeno', ['carica', 'applica', 'mie', 'avanzamento', 'schede', 'importa', 'viste', 'salvaVista', 'eliminaVista']);
   via('iris', ['versioni', 'salvaVersione', 'leggiVersione', 'commenti', 'commenta', 'aggiornaCommento']);
+  via('legami', ['crea', 'togli', 'documento', 'tutti', 'nome']);
+  via('accessi', ['avvisi', 'ignora', 'invita', 'chiedi', 'segna', 'richieste', 'rispondi']);
+  via('assistente', ['stato', 'consenso', 'consumi', 'imposta', 'ferma']);
+  /* una richiesta all'assistente: la risposta arriva a righe JSON mentre Claude lavora. avanti(caratteri scritti); `segnale` la interrompe,
+     e si aspetta che il server abbia liberato il turno: così la richiesta seguente parte subito.
+     Il server dà segno di sé ogni 10 secondi: se tace per 40 la connessione è caduta senza dirlo. Restituisce { r, costo }; se il flusso finisce senza una riga finale la richiesta è caduta a metà */
+  D.assistente.chiedi = async (dati, avanti, segnale) => {
+    try { return await domanda(dati, avanti, segnale); } catch (e) { if (e.codice === 'interrotta' || e.codice === 'rete') await D.assistente.ferma().catch(() => {}); throw e; }
+  };
+  D.assistente.silenzioMs = 40000;
+  const domanda = async (dati, avanti, segnale) => {
+    const taglio = new AbortController(), taglia = () => taglio.abort(); let muto; const vivo = () => { clearTimeout(muto); muto = setTimeout(taglia, D.assistente.silenzioMs); };
+    if (segnale) { if (segnale.aborted) taglia(); segnale.addEventListener('abort', taglia); } vivo();
+    try { return await ascolta(dati, avanti, segnale, taglio.signal, vivo); } finally { clearTimeout(muto); if (segnale) segnale.removeEventListener('abort', taglia); }
+  };
+  const ascolta = async (dati, avanti, segnale, taglio, vivo) => {
+    const via2 = () => errore('interrotta', 'Richiesta interrotta'), caduta = () => (segnale && segnale.aborted ? via2() : errore('rete', 'La connessione è caduta durante la risposta: riprova')); let r;
+    try { r = await fetch(API + '/assistente', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + (token || '') }, body: JSON.stringify(Object.assign({ app: app(), tab: SCHEDA }, dati)), signal: taglio }); }
+    catch (e) { if (segnale && segnale.aborted) throw via2(); rete(false); throw errore('rete', 'Connessione assente: riprova tra poco'); }
+    if (!r.ok || !r.body) { const j = await r.json().catch(() => null), x = (j && j.errore) || { codice: 'server', messaggio: 'Risposta inattesa dal server: riprova tra poco' }; if (x.codice === 'accesso' && token) scaduta(); throw errore(x.codice, x.messaggio); }
+    const l = r.body.getReader(), dec = new TextDecoder(); let resto = '';
+    for (;;) {
+      let p; try { p = await l.read(); } catch (e) { throw caduta(); } if (p.done) throw caduta(); vivo();
+      const righe = (resto + dec.decode(p.value, { stream: true })).split('\n'); resto = righe.pop();
+      for (const t of righe) { let m = null; try { m = JSON.parse(t); } catch (e) { continue; } if (!m) continue; if (m.t === 'avanti') avanti(+m.n || 0); else if (m.t === 'fine') return { r: m.r, costo: +m.costo || 0 }; else if (m.t === 'errore') throw errore(m.codice, m.messaggio); }
+    }
+  };
   D.zeno.calcola = P.zeno.calcola;
 
   /* `resta` parte sempre come booleano esplicito: solo `false` apre una sessione breve. Il server di prova, in locale, accetta anche un

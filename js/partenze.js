@@ -38,14 +38,16 @@
   async function sceltaNuovo() {
     const docs = (await D.documenti.elenca('zeno')).filter((d) => !d.eliminato), cat = Z.modelli.elenco;
     return new Promise((ok) => {
-      let sel = { p: 'vuota' };
+      let sel = { p: 'vuota' }, gemella = true;
+      /* alcuni modelli hanno un template gemello in iris: la casella parte accesa e vale per questa finestra */
+      const coppiaDi = () => (!sel.b && N.Shell.collegate() && N.Insieme.COPPIE.find((c) => c.modello === sel.p)) || null;
       const tua = (d, i) => '<button type="button" class="mo-sch mo-tua" data-b="' + esc(d.id) + '" aria-pressed="false"' + (i >= PRIME ? ' hidden' : '') + '><span class="dico">' + ico('table') + '</span><span class="mo-tt"><b>' + esc(d.titolo) + '</b><small class="muted">' + esc(U.fa(d.modificato)) + '</small></span></button>';
       /* con il dito il fuoco va sulla scheda scelta e non sul titolo: la tastiera non copre subito i modelli */
       const dito = matchMedia('(pointer: coarse)').matches;
       const w = UI.modale('<h2>Nuova board ' + I('modello') + '</h2><label class="campo"><span>Titolo</span><input name="titolo"' + (dito ? '' : ' autofocus') + ' maxlength="200" autocomplete="off"></label>' +
         '<p class="ey" id="mo-da">Parti da</p><div class="mo-gr" role="group" aria-labelledby="mo-da">' + scheda('data-p="vuota" aria-pressed="true"' + (dito ? ' autofocus' : ''), miniVuota(), 'Vuota') + cat.map((m) => scheda('data-p="' + m.id + '" aria-pressed="false"', Z.modelli.miniatura(m.id), m.nome)).join('') + '</div>' +
         (docs.length ? '<h3 class="h3" id="mo-tue">Le tue board ' + I('copia') + '</h3><div class="mo-gr mo-tue" role="group" aria-labelledby="mo-tue">' + docs.map(tua).join('') + '</div>' + (docs.length > PRIME ? '<button type="button" class="btn sm link" data-tutte>Mostra tutte (' + docs.length + ')</button>' : '') : '') +
-        '<div class="mo-det" role="status"></div>' +
+        '<div class="mo-det" role="status"></div><div class="mo-gem"></div>' +
         '<p class="mo-es muted"><span>Preferisci prima guardare?</span><button type="button" class="btn link" data-esempio title="Crea &quot;' + esc(Z.modelli.ESEMPIO.nome) + '&quot;, una board già compilata e tutta tua">Apri un esempio completo</button></p>' +
         '<div class="azioni mo-az"><label class="sw"><input type="checkbox" name="esempi"' + (conEsempi() ? ' checked' : '') + '><span>Con righe di esempio</span></label><span class="sp"></span><button type="button" class="btn" data-x>Annulla</button><button type="button" class="btn pri" data-si>Crea board</button></div>',
         { chiusa: () => ok(null), classe: 'larga mo-fin' });
@@ -62,10 +64,13 @@
         U.$$('.mo-sch', el).forEach((b) => b.setAttribute('aria-pressed', String(sel.b ? b.dataset.b === sel.b : b.dataset.p === sel.p)));
         const s = scelto(); tit.placeholder = s.nome || 'Senza titolo'; det.innerHTML = s.testo;
         es.closest('.sw').hidden = !!sel.b || sel.p === 'vuota';
+        const c = coppiaDi(); el.querySelector('.mo-gem').innerHTML = c ? '<label class="sw gemella"><input type="checkbox" name="gemella"' + (gemella ? ' checked' : '') + '><span><b>Crea anche la lavagna gemella in iris</b><small>Template "' + esc(c.nomeTemplate) + '": le due si aprono l\'una dall\'altra</small></span></label>' : ''; bottone();
       };
+      const bottone = () => { el.querySelector('[data-si]').textContent = gemella && coppiaDi() ? 'Crea board e lavagna' : 'Crea board'; };
+      el.addEventListener('change', (e) => { if (e.target.name === 'gemella') { gemella = e.target.checked; bottone(); } });
       const conferma = () => {
         const titolo = tit.value.trim() || scelto().nome; ricordaEsempi(es.checked);
-        ok(sel.b ? { titolo, copia: sel.b } : sel.p === 'vuota' ? { titolo } : { titolo, modello: sel.p, esempi: es.checked }); w.chiudi(true);
+        ok(sel.b ? { titolo, copia: sel.b } : sel.p === 'vuota' ? { titolo } : { titolo, modello: sel.p, esempi: es.checked, gemella: gemella ? coppiaDi() : null }); w.chiudi(true);
       };
       const tocca = (e) => { const b = e.target.closest('.mo-sch'); if (b) { sel = b.dataset.b ? { b: b.dataset.b } : { p: b.dataset.p }; disegna(); } return b; };
       el.addEventListener('click', (e) => {

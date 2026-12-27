@@ -41,11 +41,12 @@
         '<textarea class="dnome" rows="1"' + (ed ? '' : ' readonly') + '>' + esc(e.nome || '') + '</textarea>' +
         (e.padre ? '<p class="dmeta muted small">Sotto-elemento di <button class="dpadre" data-vai="' + esc(e.padre) + '">' + esc((B.dati.elementi[e.padre] || {}).nome || '') + '</button> - creato da ' + esc(ctx.nome(e.da)) + ' ' + esc(U.fa(e.creato)) + '</p>' :
         '<p class="dmeta muted small">Gruppo ' + (ed ? '<select class="dgr">' + B.gruppi().map((g) => '<option value="' + esc(g.id) + '"' + (g.id === e.gruppo ? ' selected' : '') + '>' + esc(g.nome) + '</option>').join('') + '</select>' : '<b>' + esc((B.dati.gruppi[e.gruppo] || {}).nome || '') + '</b>') + ' - creato da ' + esc(ctx.nome(e.da)) + ' ' + esc(U.fa(e.creato)) + '</p>') +
-        '<div class="dcampi">' + B.colonne().map((c) => { const v = B.valore(id, c), mod = ed && !Z.T[c.tipo].calcolata; return '<div class="dcampo"><span class="lab">' + ico(Z.T[c.tipo].ico) + esc(c.nome) + '</span><div class="zc t-' + esc(c.tipo) + (mod ? ' ed' : '') + '" data-el="' + esc(id) + '" data-col="' + esc(c.id) + '">' + ((Z.T[c.tipo].vuoto(v) && c.tipo !== 'valutazione') ? '<span class="muted small">' + (mod ? 'Aggiungi' : '-') + '</span>' : Z.T[c.tipo].mostra(v, c, ctx, B.fatto(id))) + '</div></div>'; }).join('') + '</div>' +
-        (e.padre ? '' : Det.sotto(B, id, ed)) +
+        '<div class="dcampi">' + B.colonne().map((c) => { const v = B.valore(id, c), mod = ed && !Z.T[c.tipo].calcolata; return '<div class="dcampo"><span class="lab">' + ico(Z.T[c.tipo].ico) + esc(c.nome) + '</span><div class="zc t-' + esc(c.tipo) + (mod ? ' ed' : '') + '" data-el="' + esc(id) + '" data-col="' + esc(c.id) + '">' + ((Z.T[c.tipo].vuoto(v) && c.tipo !== 'valutazione') ? Z.lavagne.nata(e, c) || '<span class="muted small">' + (mod ? 'Aggiungi' : '-') + '</span>' : Z.T[c.tipo].mostra(v, c, ctx, B.fatto(id))) + '</div></div>'; }).join('') + '</div>' +
+        (e.padre ? '' : Det.sotto(B, id, ed)) + (opz.lav ? opz.lav.riquadro(id, ed) : '') +
         (ed || e.descrizione ? '<label class="campo"><span>Descrizione</span><textarea class="ddesc" rows="3"' + (ed ? '' : ' readonly') + ' placeholder="' + (ed ? 'Aggiungi una descrizione' : '') + '">' + esc(e.descrizione || '') + '</textarea></label>' : '') +
         (tabs.length ? '<div class="dtabs">' + tabs.map((t) => '<button class="vt' + (S.tab === t[0] ? ' on' : '') + '" data-tab="' + t[0] + '">' + t[1] + (t[2] ? '<span class="cnt">' + t[2] + '</span>' : '') + '</button>').join('') + '</div><div class="dcorpo">' + corpo + '</div>' : '') + '</div>';
       S.el.style.setProperty('--gc', Z.colore((B.dati.gruppi[e.gruppo] || {}).colore, Z.COLORI[2]));
+      if (opz.lav) opz.lav.miniatura(S.el);
       const n = S.el.querySelector('.dnome'); n.style.height = 'auto'; n.style.height = n.scrollHeight + 'px';
     },
     /* sotto-elementi dell'elemento aperto: avanzamento, elenco e aggiunta */
@@ -62,6 +63,7 @@
         const { B, id, opz } = S, t = e.target, P = B.permessi, ed = P.modifica;
         if (t.closest('[data-lk]')) return;
         if (t.closest('[data-chiudi]')) return Det.chiudi();
+        if (opz.lav && opz.lav.clic(t, id, B.dati.elementi[id].nome || '')) return;
         const tb = t.closest('[data-tab]'); if (tb) { S.tab = tb.dataset.tab; return Det.disegna(); }
         const zc = t.closest('.zc'); if (zc) return opz.modifica(zc, t);
         const vai = t.closest('[data-vai]'); if (vai) return opz.apri(vai.dataset.vai);

@@ -332,7 +332,7 @@ const vero = (c, m) => { if (!c) throw new Error(m); };
     await p.locator('.ztool [data-c="menu"]').click(); const voci = (await p.locator('.pop .menu button').allInnerTexts()).join(' | '); vero(/\.ics/.test(voci) && /Esporta CSV/.test(voci), 'esportazioni: ' + voci); vero(!/Cestino|Importa|Aggiungi/.test(voci), 'niente modifica: ' + voci); await p.keyboard.press('Escape');
     uguali(await p.locator('[data-c="gmenu"], [data-c="nuovo"], [data-c="addcol"]').count(), 0, 'comandi di modifica'); vero(/1/.test(await p.locator('.zrit').innerText()), 'ritardi visibili');
     await vista(p, 'calendario'); await p.locator('.calc.oggi .caln').click(); await p.waitForSelector('.pgiorno .pgrow'); uguali(await p.locator('.pgiorno [data-gadd]').count(), 0, 'nessuna aggiunta dal calendario'); await p.keyboard.press('Escape');
-    await p.goto(URL + '#/'); await p.waitForSelector('.home .dcard'); await p.locator('.home [data-c="nuovo"]').click(); await p.waitForSelector('.modale.mo-fin'); vero(/Trasloco/.test(await p.locator('.modale .mo-tue').innerText()), 'anche chi legge può partire da una board che vede'); uguali(await p.locator('.modale .mo-gr:not(.mo-tue) .mo-sch').count(), 9, 'e dai modelli'); await chiudiModale(p);
+    await p.goto(URL + '#/'); await p.waitForSelector('.home .dcard'); await p.locator('.home [data-c="nuovo"]').click(); await p.waitForSelector('.modale.mo-fin'); vero(/Trasloco/.test(await p.locator('.modale .mo-tue').innerText()), 'anche chi legge può partire da una board che vede'); uguali(await p.locator('.modale .mo-gr:not(.mo-tue) .mo-sch').count(), 10, 'e dai modelli'); await chiudiModale(p);
     await c2.close();
   });
   await cn.close();
@@ -388,7 +388,7 @@ const vero = (c, m) => { if (!c) throw new Error(m); };
   });
 
   console.log('12. Punti di partenza');
-  const MODELLI = ['Progetto a fasi', 'Settimana', 'Piano editoriale', 'Riunioni e azioni', 'Segnalazioni', 'Trattative', 'Evento', 'Spese e budget'];
+  const MODELLI = ['Progetto a fasi', 'Settimana', 'Piano editoriale', 'Riunioni e azioni', 'Azioni', 'Segnalazioni', 'Trattative', 'Evento', 'Spese e budget'];
   /* la board appena creata è a schermo: titolo, dati caricati, vista disegnata */
   const aperta = async (p, titolo) => { await p.waitForFunction((t) => { const x = document.querySelector('.ztit'), N = window.N; return !!x && x.textContent === t && !!N.Shell.doc && N.Shell.doc.titolo === t && !!N.Z.aperta && N.Z.aperta.id === N.Shell.doc.id && !!document.querySelector('#zcorpo > *'); }, titolo, { timeout: 12000 }); await p.waitForTimeout(250); };
   const casa = async (p) => { await p.goto(URL + '#/'); await p.waitForSelector('.home #intro-home > section'); };
@@ -425,7 +425,7 @@ const vero = (c, m) => { if (!c) throw new Error(m); };
   }, { id, esempi });
 
   const cz = await nuovoCtx(), z = await entra(cz, 'Admin');
-  await prova('striscia "Parti da un modello": otto modelli con miniatura; un tocco crea la board con il nome del modello', async () => {
+  await prova('striscia "Parti da un modello": nove modelli con miniatura; un tocco crea la board con il nome del modello', async () => {
     await z.waitForSelector('.home .mo-home'); uguali((await z.locator('.mo-home-l .mo-picc b').allInnerTexts()).join('|'), MODELLI.join('|'), 'modelli nella striscia'); uguali(await z.locator('.benv').count(), 0, 'niente benvenuto con delle board');
     uguali((await z.locator('.mo-home .sez').innerText()).trim(), 'Parti da un modello', 'titolo della striscia'); uguali(await z.locator('.home [data-aiuto]').count(), 1, 'nella pagina iniziale resta una sola "i", quella del titolo');
     const mini = await z.locator('.mo-home-l .mo-picc').evaluateAll((l) => l.map((b) => { const s = b.querySelector('svg.mo-svg'); return !!s && s.getAttribute('viewBox') === '0 0 200 120' && s.querySelectorAll('rect').length >= 12 && !!b.title; })); vero(mini.every(Boolean), 'miniature: ' + mini.join());
@@ -447,10 +447,10 @@ const vero = (c, m) => { if (!c) throw new Error(m); };
     uguali(await z.locator('section.zg').count(), 2, 'scheletro'); uguali((await z.locator('.zt tbody tr[data-el] .ntx').allInnerTexts()).join('|'), 'Primo elemento', 'primo elemento');
     await z.evaluate(() => { window.N.Shell.nuovo({ titolo: 'Ripiego copia', copia: 'board-che-non-esiste' }); }); await aperta(z, 'Ripiego copia'); vero(/Non riesco a leggere la board di partenza: creo una board vuota/.test(await toast(z)), 'avviso: ' + await toast(z)); uguali(await z.locator('.zt tbody tr[data-el]').count(), 1, 'scheletro');
   });
-  await prova('finestra "Nuova board": titolo, griglia con Vuota e gli otto modelli, "Le tue board", interruttore delle righe di esempio', async () => {
+  await prova('finestra "Nuova board": titolo, griglia con Vuota e i nove modelli, "Le tue board", interruttore delle righe di esempio', async () => {
     await casa(z); await z.locator('.home [data-c="nuovo"]').click(); await z.waitForSelector('.modale.mo-fin');
     vero(/^Nuova board/.test(await z.locator('.modale h2').first().innerText()), 'titolo della finestra'); uguali(await z.locator('.modale h2 [data-aiuto="modello"]').count(), 1, '"i" dei modelli nella finestra'); uguali(await z.locator('.modale #mo-tue [data-aiuto="copia"]').count(), 1, '"i" della copia'); await z.waitForFunction(() => document.activeElement && document.activeElement.name === 'titolo', null, { timeout: 3000 }); /* il fuoco è sul titolo */
-    uguali((await z.locator('.modale .mo-gr:not(.mo-tue) .mo-sch b').allInnerTexts()).join('|'), ['Vuota'].concat(MODELLI).join('|'), 'griglia'); uguali(await z.locator('.modale .mo-gr:not(.mo-tue) svg.mo-svg').count(), 9, 'miniature');
+    uguali((await z.locator('.modale .mo-gr:not(.mo-tue) .mo-sch b').allInnerTexts()).join('|'), ['Vuota'].concat(MODELLI).join('|'), 'griglia'); uguali(await z.locator('.modale .mo-gr:not(.mo-tue) svg.mo-svg').count(), 10, 'miniature');
     const tue = (await z.locator('.modale .mo-tue .mo-tt b').allInnerTexts()).join('|'); vero(/Trasloco/.test(tue) && /Idee per il blog/.test(tue) && /Trattative/.test(tue), '"Le tue board": ' + tue); vero(/Le tue board/.test(await z.locator('.modale #mo-tue').innerText()), 'titolo della sezione');
     const stato = () => z.evaluate(() => ({ scelte: [...document.querySelectorAll('.modale .mo-sch[aria-pressed=true]')].map((b) => b.dataset.p || b.dataset.b).join(), segna: document.querySelector('.modale [name=titolo]').placeholder, esempi: !document.querySelector('.modale .mo-az .sw').hidden, det: document.querySelector('.modale .mo-det').innerText }));
     let st = await stato(); uguali(st.scelte, 'vuota', 'in partenza è scelta la board vuota'); uguali(st.esempi, false, 'senza modello l\'interruttore non c\'è'); vero(/Board vuota/.test(st.det) && /Stato, Owner e Scadenza/.test(st.det), 'descrizione della vuota'); uguali(st.segna, 'Senza titolo', 'segnaposto');
@@ -493,11 +493,11 @@ const vero = (c, m) => { if (!c) throw new Error(m); };
     uguali(JSON.stringify(r), JSON.stringify({ nuova: true, autori: true, n: 14, commenti: 3, storico: 3, viste: 3, membri: 1 }), 'la stessa board di esempio del benvenuto, con chi la chiede come unico autore');
   });
   await prova('ogni modello nasce con e senza righe di esempio: struttura, viste salvate, dati validi, nessun ritardo', async () => {
-    const ids = await z.evaluate(() => window.N.Z.modelli.elenco.map((m) => m.id)); uguali(ids.join(), 'progetto,settimana,editoriale,riunioni,segnalazioni,trattative,evento,spese', 'catalogo'); uguali((await z.evaluate(() => window.N.Z.modelli.elenco.map((m) => m.nome))).join('|'), MODELLI.join('|'), 'nomi');
+    const ids = await z.evaluate(() => window.N.Z.modelli.elenco.map((m) => m.id)); uguali(ids.join(), 'progetto,settimana,editoriale,riunioni,azioni,segnalazioni,trattative,evento,spese', 'catalogo'); uguali((await z.evaluate(() => window.N.Z.modelli.elenco.map((m) => m.nome))).join('|'), MODELLI.join('|'), 'nomi');
     for (const id of ids) for (const esempi of [true, false]) {
       const titolo = 'Prova ' + id + (esempi ? ' con' : ' senza'); await z.evaluate((x) => { window.N.Shell.nuovo(x); }, { titolo, modello: id, esempi }); await aperta(z, titolo);
       uguali((await esame(z, id, esempi)).join('; '), '', titolo);
-      if (!esempi) { uguali(await z.locator('.zt tbody tr[data-el]').count(), 0, titolo + ': righe'); vero(await z.locator('[data-addel]').count() >= 3, titolo + ': un gruppo vuoto accetta subito un elemento'); continue; }
+      if (!esempi) { uguali(await z.locator('.zt tbody tr[data-el]').count(), 0, titolo + ': righe'); uguali(await z.locator('[data-addel]').count(), await z.locator('section.zg').count(), titolo + ': un gruppo vuoto accetta subito un elemento'); continue; }
       /* nella tabella i nomi degli elementi e le intestazioni delle colonne si leggono per intero */
       await z.evaluate(() => document.querySelectorAll('.zt [data-c="espandi"]').forEach((x) => x.click())); await z.waitForTimeout(150);
       uguali((await z.evaluate(() => [...document.querySelectorAll('.zt .ntx, .zt th[data-hcol]')].filter((x) => x.scrollWidth > x.clientWidth + 1).map((x) => x.textContent.trim()))).join(' | '), '', titolo + ': testi troncati');
@@ -524,7 +524,7 @@ const vero = (c, m) => { if (!c) throw new Error(m); };
       return { viste: M.elenco.map((m) => m.vista + ':' + segni(M.miniatura(m.id))).join(' '), vuota: segni(M.anteprima(window.N.Z.scheletro(), 'tabella')), stessa: M.miniatura('progetto') === M.miniatura('progetto'), colori: M.elenco.every((m) => (M.miniatura(m.id).match(/fill="#[0-9A-F]{6}"/gi) || []).length >= 6),
         pulita: !/onerror|<img|javascript:|<script/i.test(sporca) && !sporca.includes('red'), esempio: /^<svg class="mo-svg" viewBox="0 0 200 120" aria-hidden="true"/.test(M.miniatura('trasloco')) };
     });
-    uguali(r.viste, 'timeline:mo-oggi tabella:mo-r calendario:mo-og tabella:mo-r kanban:mo-k kanban:mo-k tabella:mo-r tabella:mo-r', 'ogni modello nella sua vista'); uguali(r.vuota, 'mo-r', 'miniatura della board vuota');
+    uguali(r.viste, 'timeline:mo-oggi tabella:mo-r calendario:mo-og tabella:mo-r tabella:mo-r kanban:mo-k kanban:mo-k tabella:mo-r tabella:mo-r', 'ogni modello nella sua vista'); uguali(r.vuota, 'mo-r', 'miniatura della board vuota');
     vero(r.stessa && r.colori && r.esempio, 'miniature: ' + JSON.stringify(r)); vero(r.pulita, 'dati ostili finiti nel disegno'); uguali(await z.evaluate(() => window.__xss), undefined, 'nessuno script eseguito');
   });
   await cz.close();
@@ -535,10 +535,10 @@ const vero = (c, m) => { if (!c) throw new Error(m); };
     vero(/Da dove vuoi partire\?/.test(await w.locator('.benv h2').innerText()), 'titolo'); uguali((await w.locator('.benv-gr .mo-sch b').allInnerTexts()).join('|'), 'Board vuota|Progetto a fasi|Settimana|Riunioni e azioni', 'partenze grandi'); uguali(await w.locator('.benv-gr svg.mo-svg').count(), 4, 'miniature'); uguali(await w.locator('.benv-gr .mo-sch small').count(), 4, 'una riga di descrizione per partenza');
     uguali((await w.locator('.benv-piede .btn').allInnerTexts()).map((t) => t.trim()).join('|'), 'Tutti i modelli|Apri un esempio completo', 'comandi'); vero(/Preferisci prima guardare\?/.test(await w.locator('.benv-es').innerText()) && /"Trasloco" è una board già compilata/.test(await w.locator('.benv-es').innerText()), 'spiegazione dell\'esempio');
     await w.reload(); await w.waitForSelector('.home .benv'); uguali(await boardZeno(w), '', 'nulla nasce in automatico, nemmeno dopo un ricaricamento');
-    await w.locator('.benv [data-tutti]').click(); await w.waitForSelector('.modale.mo-fin'); uguali(await w.locator('.modale .mo-tue').count(), 0, 'senza board non c\'è "Le tue board"'); uguali(await w.locator('.modale .mo-gr .mo-sch').count(), 9, 'griglia'); uguali(await w.locator('.modale .mo-es [data-esempio]').count(), 1, 'l\'esempio anche in fondo alla finestra'); await chiudiModale(w);
+    await w.locator('.benv [data-tutti]').click(); await w.waitForSelector('.modale.mo-fin'); uguali(await w.locator('.modale .mo-tue').count(), 0, 'senza board non c\'è "Le tue board"'); uguali(await w.locator('.modale .mo-gr .mo-sch').count(), 10, 'griglia'); uguali(await w.locator('.modale .mo-es [data-esempio]').count(), 1, 'l\'esempio anche in fondo alla finestra'); await chiudiModale(w);
     await w.locator('.benv [data-aiuto="esempio"]').click(); await w.waitForSelector('.pop .nuv'); vero(/Benvenuto ed esempio completo/.test(await w.locator('.pop .nuv').innerText()), '"i" del benvenuto'); await w.keyboard.press('Escape');
     await w.locator('.benv [data-mod="settimana"]').click(); await aperta(w, 'Settimana'); uguali((await esame(w, 'settimana', true)).join('; '), '', 'board dalla partenza grande');
-    await casa(w); uguali(await w.locator('.benv').count(), 0, 'con una board il benvenuto non c\'è più'); uguali(await w.locator('.mo-home .mo-picc').count(), 8, 'al suo posto la striscia'); uguali(await w.locator('.dcard').count(), 1, 'la board in elenco');
+    await casa(w); uguali(await w.locator('.benv').count(), 0, 'con una board il benvenuto non c\'è più'); uguali(await w.locator('.mo-home .mo-picc').count(), 9, 'al suo posto la striscia'); uguali(await w.locator('.dcard').count(), 1, 'la board in elenco');
     await w.evaluate(async () => { const N = window.N; for (const d of await N.D.documenti.elenca('zeno')) await N.D.documenti.elimina(d.id); await N.Shell.disegna(); }); await w.waitForSelector('.home .benv'); uguali(await w.locator('.home .cest').count(), 1, 'la board è nel cestino');
     await w.locator('.benv [data-vuota]').click(); await aperta(w, 'Senza titolo'); uguali(await w.locator('section.zg').count(), 2, 'board vuota: lo scheletro'); uguali(await w.locator('.zt tbody tr[data-el]').count(), 1, 'primo elemento');
     await w.evaluate(async () => { const N = window.N; for (const d of (await N.D.documenti.elenca('zeno')).filter((x) => !x.eliminato)) await N.D.documenti.elimina(d.id); }); await casa(w); await w.waitForSelector('.home .benv');
@@ -804,8 +804,8 @@ const vero = (c, m) => { if (!c) throw new Error(m); };
 
   console.log('15. Uso senza rete');
   await prova('service worker: si installa e mette in cache tutti i file, compreso nucleo/config.js', async () => {
-    const r = await s.evaluate(async () => { await navigator.serviceWorker.register('sw.js'); await navigator.serviceWorker.ready; const t0 = Date.now(); let ks = []; while (Date.now() - t0 < 8000) { ks = await caches.keys(); if (ks.length) { const c = await caches.open(ks[0]); const q = await c.keys(); if (q.length >= 30) return { ks, n: q.length, cfg: q.some((x) => /nucleo\/config\.js$/.test(x.url)), informativa: q.some((x) => /\/privacy\.html$/.test(x.url)), nuovi: ['modelli', 'partenze'].every((f) => q.some((x) => x.url.endsWith('js/' + f + '.js'))) }; } await new Promise((f) => setTimeout(f, 100)); } return { ks, n: 0 }; });
-    vero(r.ks.join(',').indexOf('np:zeno:' + (await s.evaluate(() => N.APP.versione)) + ':') === 0, 'nome della memoria: ' + r.ks.join(',')); uguali(r.n, 38, 'file in memoria'); vero(r.cfg && r.nuovi, 'config.js, modelli.js e partenze.js in cache'); vero(r.informativa, 'informativa sulla privacy in cache: si legge anche senza rete');
+    const r = await s.evaluate(async () => { await navigator.serviceWorker.register('sw.js'); await navigator.serviceWorker.ready; const t0 = Date.now(); let ks = []; while (Date.now() - t0 < 8000) { ks = await caches.keys(); if (ks.length) { const c = await caches.open(ks[0]); const q = await c.keys(); if (q.length >= 30) return { ks, n: q.length, cfg: q.some((x) => /nucleo\/config\.js$/.test(x.url)), informativa: q.some((x) => /\/privacy\.html$/.test(x.url)), nuovi: ['nucleo/modelli', 'js/partenze'].every((f) => q.some((x) => x.url.endsWith('/' + f + '.js'))) }; } await new Promise((f) => setTimeout(f, 100)); } return { ks, n: 0 }; });
+    vero(r.ks.join(',').indexOf('np:zeno:' + (await s.evaluate(() => N.APP.versione)) + ':') === 0, 'nome della memoria: ' + r.ks.join(',')); uguali(r.n, 43, 'file in memoria'); vero(r.cfg && r.nuovi, 'config.js, modelli.js e partenze.js in cache'); vero(r.informativa, 'informativa sulla privacy in cache: si legge anche senza rete');
   });
 
   await b.close();

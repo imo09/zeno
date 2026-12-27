@@ -4,10 +4,28 @@ Board di lavoro di nautargo, PWA statica pubblicata con GitHub Pages su `zeno.na
 
 - `nucleo/`: guscio comune a iris, identico nei due repository (accesso, impostazioni, aiuto, stile, strato dati). Il server comune sta nel repository iris, cartella `server/`.
 - `versione.js`: l'unico punto in cui si scrivono nome e versione.
-- `js/modelli.js`: catalogo dei modelli (otto board pronte e la board di esempio "Trasloco"), scritti come elenchi di operazioni; `js/partenze.js`: striscia dei modelli nella pagina iniziale, finestra "Nuova board", benvenuto a pagina iniziale vuota.
+- `nucleo/modelli.js`: catalogo dei modelli (nove board pronte e la board di esempio "Trasloco"), scritti come elenchi di operazioni; `js/partenze.js`: striscia dei modelli nella pagina iniziale, finestra "Nuova board", benvenuto a pagina iniziale vuota.
 - `privacy.html`: informativa sulla privacy, uguale nelle due app. `sw.js`: elenco dei file tenuti per l'uso senza rete, informativa compresa.
 - Sicurezza della pagina: `index.html` e `privacy.html` dichiarano la regola di sicurezza dei contenuti in un `meta`. Il divieto di mostrare l'app nella cornice di un altro sito (`frame-ancestors`) vale solo come intestazione del server, e GitHub Pages non permette di aggiungerne: per questo `nucleo/avvio.js` controlla `window.top` e dentro una cornice l'app non parte. `connect-src` ammette anche il server locale sulla porta 8787: serve allo sviluppo in locale e alle prove, che usano la pagina così com'è.
-- Stato e scelte fino alla 0.5: `iris-zeno-handoff-0.5.md` nel repository iris. Piano della 0.7 e delle versioni seguenti: `iris-zeno-piano-0.7.md`, sempre nel repository iris.
+- Stato e scelte fino alla 0.5: `iris-zeno-handoff-0.5.md` nel repository iris. Piano della 0.7 e delle versioni seguenti: `iris-zeno-piano-0.7.md`; stato della 0.8 e della 0.9: `iris-zeno-handoff-0.8.md` e `iris-zeno-handoff-0.9.md`, sempre nel repository iris.
+
+## Novità della 0.9
+
+1. **Assistente**: dal pulsante "Assistente" si chiede a parole una proposta o un riassunto a Claude, un servizio di Anthropic. La risposta è una bozza: cambia la board solo chi preme "Applica", e "Annulla" rimette ciò che c'era, tranne quello che nel frattempo è stato cambiato.
+2. **Proposte**: gruppi, elementi e sotto-elementi da una descrizione; nomi più chiari, attività scomposte, scadenze, priorità, ordine, su tutta la board o sugli elementi selezionati. Se manca la colonna per una scadenza o una priorità, la bozza propone di aggiungerla.
+3. **Che cosa non parte**: owner, link, commenti e allegati restano sul server.
+4. **Voce** e **consumi**: come in iris.
+
+Il pannello è `nucleo/assistente.js`, uguale nelle due app; `js/assistente.js` legge la board e trasforma la proposta in operazioni. Arrivano alla prima apertura. Le prove sono nel repository iris, `prove/assistente.js`.
+
+## Novità della 0.8
+
+1. **Attività da iris**: i post-it e i voti mandati da una lavagna arrivano come elementi, con la colonna "Origine" che riporta al post-it; quelli appena arrivati sono in evidenza.
+2. **Lavagna di un elemento**: nel dettaglio, sezione "Lavagna", si crea o si apre la lavagna di iris collegata; per la board la stessa voce è nel menu.
+3. **Gemelle**: con i modelli "Azioni" (nuovo), "Riunioni e azioni", "Progetto a fasi" e "Segnalazioni" nasce anche la lavagna gemella in iris.
+4. **iris + zeno** e **Accessi da sistemare**: come in iris (`nucleo/insieme.js`).
+
+I collegamenti sono in `js/lavagne.js`. Le prove delle due app insieme sono nel repository iris, `prove/legami.js`.
 
 ## Novità della 0.7
 

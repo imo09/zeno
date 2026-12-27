@@ -22,11 +22,11 @@
     /* "Resta collegato" acceso: giorni rinnovati a ogni uso; spento: fino alla chiusura del browser e al massimo tante ore */
     sessione: { giorni: 60, breveOre: 12 }, lasciapassareSec: 30,
     /* posizioni del selettore nella barra, nell'ordine in cui compaiono: un'app (`app`) oppure una vista del guscio (`vista`).
-       Quelle con `spenta` non si mostrano: la terza unirà le due app e si accende quando la sua vista esiste */
+       Quelle con `spenta` non si mostrano */
     selettore: [
       { id: 'iris', nome: 'iris', app: 'iris' },
       { id: 'zeno', nome: 'zeno', app: 'zeno' },
-      { id: 'insieme', nome: 'iris + zeno', vista: 'insieme', spenta: true }
+      { id: 'insieme', nome: 'iris + zeno', vista: 'insieme' }
     ]
   };
 })(typeof window !== 'undefined' ? (window.N = window.N || {}) : (globalThis.N = globalThis.N || {}));

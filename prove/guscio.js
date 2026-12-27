@@ -331,17 +331,18 @@ const controlla = (opz) => {
   });
 
   console.log('Selettore delle app e lasciapassare');
-  const terza = (p, accesa) => p.evaluate((si) => { N.CONFIG.selettore.find((x) => x.id === 'insieme').spenta = !si; N.Shell.barra(); }, accesa);
+  /* la terza posizione c'è quando le due app vedono gli stessi documenti: qui, in modalità prova su indirizzi diversi, lo si finge */
+  const terza = (p, accesa) => p.evaluate((si) => { N.Shell.collegate = () => si; N.Shell.barra(); }, accesa);
   await prova('selettore "iris | zeno" nella barra: segna l\'app in uso, porta all\'altra; pronto per la terza posizione', async () => {
-    uguali((await a.locator('#selapp a').allInnerTexts()).join('|'), 'iris|zeno', 'posizioni'); uguali(await a.locator('#selapp a[aria-current=page]').innerText(), APP.id, 'app in uso'); uguali(await a.locator('#selapp a[aria-current=page]').getAttribute('href'), '#/', 'l\'app in uso porta alla pagina iniziale');
-    uguali(await a.locator('#selapp a', { hasText: ALTRA }).getAttribute('href'), 'https://' + ALTRA + '.nautargo.com/', 'indirizzo dell\'altra app'); uguali((await a.evaluate(controlla, { contrasti: true })).join('; '), '', 'controlli sulla barra');
+    uguali((await a.locator('#selapp a').allInnerTexts()).join('|'), 'iris|zeno', 'posizioni: la terza c\'è solo se le due app vedono gli stessi documenti'); uguali(await a.locator('#selapp a[aria-current=page]').innerText(), APP.id, 'app in uso'); uguali(await a.locator('#selapp a[aria-current=page]').getAttribute('href'), '#/', 'l\'app in uso porta alla pagina iniziale');
+    uguali(await a.locator('#selapp a[data-pos=' + ALTRA + ']').getAttribute('href'), 'https://' + ALTRA + '.nautargo.com/', 'indirizzo dell\'altra app'); uguali((await a.evaluate(controlla, { contrasti: true })).join('; '), '', 'controlli sulla barra');
     await terza(a, true); uguali((await a.locator('#selapp a').allInnerTexts()).join('|'), 'iris|zeno|iris + zeno', 'tre posizioni'); vero(await a.locator('#selapp a').last().isVisible(), 'terza posizione a vista'); uguali((await a.evaluate(controlla, { contrasti: true })).join('; '), '', 'controlli con tre posizioni'); await terza(a, false);
     /* in modalità prova il selettore porta semplicemente all'altra app; l'indirizzo qui è sostituito in locale, come per np:api */
     const c2 = await nuovo(); await c2.addInitScript((k) => { try { localStorage.setItem('np:app:' + k, 'http://localhost:8123/altra-app/'); } catch (e) { /* */ } }, ALTRA); await c2.route('**/altra-app/**', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<title>altra app</title>' }));
-    let p = await entra(c2); uguali(await p.locator('#selapp a', { hasText: ALTRA }).getAttribute('href'), 'http://localhost:8123/altra-app/', 'indirizzo sostituito'); await p.locator('#selapp a', { hasText: ALTRA }).click(); await p.waitForURL('http://localhost:8123/altra-app/'); await p.close();
+    let p = await entra(c2); uguali(await p.locator('#selapp a[data-pos=' + ALTRA + ']').getAttribute('href'), 'http://localhost:8123/altra-app/', 'indirizzo sostituito'); await p.locator('#selapp a[data-pos=' + ALTRA + ']').click(); await p.waitForURL('http://localhost:8123/altra-app/'); await p.close();
     /* con il server: prima il lasciapassare per l'app di arrivo, poi l'indirizzo con il gettone (qui il server è finto) */
     p = await entra(c2); await p.evaluate(() => { N.D.modo = 'nuvola'; N.D.accesso.lasciapassare = async (app) => { sessionStorage.setItem('prova:verso', app); return { gettone: 'gettone-di-prova-0123456789' }; }; });
-    await p.locator('#selapp a', { hasText: ALTRA }).click(); await p.waitForURL('http://localhost:8123/altra-app/#/passa/gettone-di-prova-0123456789'); await p.goBack(); await p.waitForSelector('.home, .acard'); uguali(await p.evaluate(() => sessionStorage.getItem('prova:verso')), ALTRA, 'lasciapassare chiesto per l\'app di arrivo'); await c2.close();
+    await p.locator('#selapp a[data-pos=' + ALTRA + ']').click(); await p.waitForURL('http://localhost:8123/altra-app/#/passa/gettone-di-prova-0123456789'); await p.goBack(); await p.waitForSelector('.home, .acard'); uguali(await p.evaluate(() => sessionStorage.getItem('prova:verso')), ALTRA, 'lasciapassare chiesto per l\'app di arrivo'); await c2.close();
   });
   await prova('selettore su telefono: nessuno scorrimento laterale; dentro un documento, o con tre posizioni, passa nel menu del profilo', async () => {
     for (const W of [320, 360]) {
@@ -685,7 +686,7 @@ const controlla = (opz) => {
     await w.fill('.modale [name=attuale]', PW); await w.locator('.modale [data-ok]').click(); await avviso(w, 'Password cambiata'); uguali(JSON.stringify(S.ultima('accesso.impostaPassword').a), JSON.stringify([CHIAVE(BRUNO, PW2), CHIAVE(BRUNO, PW)]), 'chiave nuova e chiave attuale'); await chiudi(w);
   });
   await prova('con il server: il selettore chiede il lasciapassare per l\'app di arrivo e apre il suo indirizzo con il gettone', async () => {
-    await w.locator('#selapp a', { hasText: ALTRA }).click(); await w.waitForURL(/altra-app\/#\/passa\/[0-9a-f]{48}$/); const c = S.ultima('accesso.lasciapassare'); uguali(JSON.stringify(c.a) + ' aut ' + c.aut, JSON.stringify([ALTRA]) + ' aut true', 'chiamata');
+    await w.locator('#selapp a[data-pos=' + ALTRA + ']').click(); await w.waitForURL(/altra-app\/#\/passa\/[0-9a-f]{48}$/); const c = S.ultima('accesso.lasciapassare'); uguali(JSON.stringify(c.a) + ' aut ' + c.aut, JSON.stringify([ALTRA]) + ' aut true', 'chiamata');
     vero(w.url().indexOf(ALTROVE + '/#/passa/' + Object.keys(S.passi)[0]) === 0, 'indirizzo dell\'altra app con il gettone: ' + w.url()); await w.close();
   });
   await prova('con il server: arrivo con il lasciapassare, senza la sessione di prima nella chiamata; stessa persona, altra persona con conferma, gettone rifiutato', async () => {

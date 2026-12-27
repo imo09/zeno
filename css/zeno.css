@@ -378,3 +378,18 @@ body:has(.zmassa.on) #toasts { bottom: 86px; }
   .benv { padding: 16px 12px; } .benv-gr { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } .benv-piede > .btn { align-self: stretch; flex: 1 1 100%; } .benv-es { flex-direction: column; align-items: stretch; padding: 12px; }
 }
 @media (max-width: 480px) { .mo-gr { grid-template-columns: repeat(2, minmax(0, 1fr)); } .mo-az .sp { display: none; } .mo-az .sw { flex: 1 1 100%; } .mo-az .btn { flex: 1 1 0; } }
+
+/* ---------- collegamenti con iris ---------- */
+.zlega { display: flex; flex-wrap: wrap; gap: 4px 22px; align-items: center; min-height: 40px; padding: 4px 24px; background: var(--okb); border-bottom: 1px solid #9FCFC6; font-size: 13px; } .zlega[hidden] { display: none; } [data-tema=scuro] .zlega { border-color: #2F5F57; }
+.zl-v { display: inline-flex; align-items: center; gap: 8px; min-width: 0; overflow-wrap: anywhere; } .zl-v a { color: inherit; font-weight: 600; } .zl-v .ib0 { width: 28px; height: 28px; }
+.zt tr.nuova td { background: var(--okb); } .zt tr.nuova .ntx, .zscheda.nuova b { font-weight: 700; } .zscheda.nuova { background: var(--okb); }
+.dlav-t { margin: 0 0 6px; } .dlav { display: flex; align-items: flex-start; gap: 12px; background: var(--okb); border: 1px solid #9FCFC6; border-radius: 10px; padding: 12px; margin-bottom: 16px; } [data-tema=scuro] .dlav { border-color: #2F5F57; } .dlav.vuota { background: none; border-color: var(--line2); }
+.dlav-x { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; } .dlav-x small { color: inherit; } .dlav-x .btn { margin-top: 3px; }
+.dlav-m { flex: 0 0 96px; height: 62px; display: flex; align-items: center; justify-content: center; gap: 6px; background: #FFFFFF; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; } .dlav-m img { width: 100%; height: 100%; object-fit: cover; } .dlav-m i { width: 18px; height: 18px; background: #F6E3A1; } .dlav-m i + i { background: #BFE3DC; } .dlav-m i + i + i { background: #F2C4B8; }
+.lpart { display: flex; flex-wrap: wrap; gap: 8px; } .lpart label { cursor: pointer; } .lpart input { position: absolute; opacity: 0; pointer-events: none; } .lpart span { display: block; border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; font-size: 14px; } .lpart input:checked + span { border-color: var(--acc); box-shadow: 0 0 0 1px var(--acc); font-weight: 600; } .lpart input:focus-visible + span { outline: 2px solid var(--acc); outline-offset: 2px; }
+.sw.gemella { align-items: flex-start; background: var(--okb); border: 1px solid #9FCFC6; border-radius: 8px; padding: 10px 12px; margin-top: 10px; } .gemella small { display: block; margin-top: 2px; } [data-tema=scuro] .sw.gemella { border-color: #2F5F57; }
+@media (max-width: 720px) { .zlega { padding: 4px 14px; } }
+
+/* assistente: con il pannello aperto il dettaglio e la barra della selezione gli stanno accanto */
+@media (min-width: 1000px) { .ass-ap .zdet { right: 390px; } .ass-ap .zmassa { left: calc(50% - 195px); } }
+.ass-ord { margin: 6px 0 0; padding-left: 20px; } .ass-ord li { margin: 0 0 3px; } .ass-man { margin: 0 0 10px; align-items: flex-start; } .ass-man small { display: block; font-weight: 400; }
