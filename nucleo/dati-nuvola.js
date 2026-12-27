@@ -196,18 +196,24 @@
   via('assistente', ['stato', 'consenso', 'consumi', 'imposta', 'ferma']);
   /* una richiesta all'assistente: la risposta arriva a righe JSON mentre Claude lavora. avanti(caratteri scritti); `segnale` la interrompe,
      e si aspetta che il server abbia liberato il turno: così la richiesta seguente parte subito.
-     Restituisce { r, costo }; se il flusso finisce senza una riga finale la richiesta è caduta a metà */
+     Il server dà segno di sé ogni 10 secondi: se tace per 40 la connessione è caduta senza dirlo. Restituisce { r, costo }; se il flusso finisce senza una riga finale la richiesta è caduta a metà */
   D.assistente.chiedi = async (dati, avanti, segnale) => {
-    try { return await domanda(dati, avanti, segnale); } catch (e) { if (e.codice === 'interrotta') await D.assistente.ferma().catch(() => {}); throw e; }
+    try { return await domanda(dati, avanti, segnale); } catch (e) { if (e.codice === 'interrotta' || e.codice === 'rete') await D.assistente.ferma().catch(() => {}); throw e; }
   };
+  D.assistente.silenzioMs = 40000;
   const domanda = async (dati, avanti, segnale) => {
+    const taglio = new AbortController(), taglia = () => taglio.abort(); let muto; const vivo = () => { clearTimeout(muto); muto = setTimeout(taglia, D.assistente.silenzioMs); };
+    if (segnale) { if (segnale.aborted) taglia(); segnale.addEventListener('abort', taglia); } vivo();
+    try { return await ascolta(dati, avanti, segnale, taglio.signal, vivo); } finally { clearTimeout(muto); if (segnale) segnale.removeEventListener('abort', taglia); }
+  };
+  const ascolta = async (dati, avanti, segnale, taglio, vivo) => {
     const via2 = () => errore('interrotta', 'Richiesta interrotta'), caduta = () => (segnale && segnale.aborted ? via2() : errore('rete', 'La connessione è caduta durante la risposta: riprova')); let r;
-    try { r = await fetch(API + '/assistente', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + (token || '') }, body: JSON.stringify(Object.assign({ app: app(), tab: SCHEDA }, dati)), signal: segnale }); }
+    try { r = await fetch(API + '/assistente', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + (token || '') }, body: JSON.stringify(Object.assign({ app: app(), tab: SCHEDA }, dati)), signal: taglio }); }
     catch (e) { if (segnale && segnale.aborted) throw via2(); rete(false); throw errore('rete', 'Connessione assente: riprova tra poco'); }
     if (!r.ok || !r.body) { const j = await r.json().catch(() => null), x = (j && j.errore) || { codice: 'server', messaggio: 'Risposta inattesa dal server: riprova tra poco' }; if (x.codice === 'accesso' && token) scaduta(); throw errore(x.codice, x.messaggio); }
     const l = r.body.getReader(), dec = new TextDecoder(); let resto = '';
     for (;;) {
-      let p; try { p = await l.read(); } catch (e) { throw caduta(); } if (p.done) throw caduta();
+      let p; try { p = await l.read(); } catch (e) { throw caduta(); } if (p.done) throw caduta(); vivo();
       const righe = (resto + dec.decode(p.value, { stream: true })).split('\n'); resto = righe.pop();
       for (const t of righe) { let m = null; try { m = JSON.parse(t); } catch (e) { continue; } if (!m) continue; if (m.t === 'avanti') avanti(+m.n || 0); else if (m.t === 'fine') return { r: m.r, costo: +m.costo || 0 }; else if (m.t === 'errore') throw errore(m.codice, m.messaggio); }
     }

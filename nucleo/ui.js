@@ -132,7 +132,7 @@
     metti(); lista.after(b);
   };
 
-  /* finestra modale: contenuto HTML, chiusura con Esc o clic fuori; alla chiusura il fuoco torna dov'era */
+  /* finestra modale: contenuto HTML, chiusura con Esc o clic fuori (non mentre `occupata()` è vero); alla chiusura il fuoco torna dov'era */
   UI.modale = (html, opz) => {
     opz = opz || {};
     const fondo = document.createElement('div'), prima = document.activeElement; fondo.className = 'mfondo';
@@ -140,10 +140,10 @@
     document.body.appendChild(fondo);
     const m = fondo.firstChild; let chiusa = false;
     const chiudi = (muta) => { if (chiusa) return; chiusa = true; fondo.remove(); document.removeEventListener('keydown', esc1); if (opz.chiusa && muta !== true) opz.chiusa(); if (prima && prima.focus && document.contains(prima)) prima.focus(); };
-    const esc1 = (e) => { if (e.key === 'Escape' && U.$$('.mfondo').pop() === fondo) chiudi(); };
+    const lascia = () => { if (!(opz.occupata && opz.occupata())) chiudi(); }, esc1 = (e) => { if (e.key === 'Escape' && U.$$('.mfondo').pop() === fondo) lascia(); };
     document.addEventListener('keydown', esc1);
-    fondo.addEventListener('mousedown', (e) => { if (e.target === fondo && !opz.ferma) chiudi(); });
-    m.addEventListener('click', (e) => { if (e.target.closest('[data-x]')) chiudi(); });
+    fondo.addEventListener('mousedown', (e) => { if (e.target === fondo && !opz.ferma) lascia(); });
+    m.addEventListener('click', (e) => { if (e.target.closest('[data-x]')) lascia(); });
     /* il fuoco entra nella finestra: sul primo campo da scrivere, se c'è, altrimenti sulla finestra stessa */
     m.tabIndex = -1; const f = m.querySelector('[autofocus]') || m.querySelector('input:not([type=checkbox]):not([type=radio]):not([readonly]):not(:disabled),select,textarea') || m; setTimeout(() => { if (!chiusa) f.focus(); }, 30);
     return { el: m, chiudi };

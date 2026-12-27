@@ -11,16 +11,18 @@
   let ap = null; /* pannello aperto */
 
   const CONSENSO = '<h3>Prima di cominciare</h3><p>L\'assistente usa Claude, un servizio di Anthropic. Quando gli chiedi qualcosa, la tua richiesta e il contenuto su cui lavora escono dal server europeo e vengono mandati ad Anthropic.</p>' +
-    '<ul><li>Parte solo ciò che scegli: gli oggetti selezionati oppure il documento aperto, mai gli altri tuoi documenti.</li><li>Nomi ed email delle persone, owner e commenti non partono. Quello che è scritto nel documento sì, anche se nomina qualcuno.</li>' +
-    '<li>Anthropic può conservare richieste e risposte fino a 30 giorni, per la sicurezza del servizio. Qui si registrano solo quanto hai usato e quanto è costato, mai il testo.</li><li>L\'assistente propone e basta: nulla cambia finché non premi "Applica".</li></ul><p>Puoi disattivarlo quando vuoi da questo pannello. <a href="privacy.html" target="_blank" rel="noopener">Informativa sulla privacy</a></p>';
+    '<ul><li>Parte solo ciò che scegli: la selezione oppure il documento aperto, con il suo titolo e i nomi dei gruppi, mai gli altri tuoi documenti.</li><li>Nomi ed email delle persone, owner, commenti e allegati non partono. Quello che è scritto nel documento sì, anche se nomina qualcuno.</li>' +
+    '<li>Anthropic può conservare richieste e risposte fino a 30 giorni, per la sicurezza del servizio. Qui si registrano solo quanto hai usato e quanto è costato, mai il testo.</li><li>Se detti la richiesta, la voce la trascrive il browser, che può mandarla al suo fornitore (per esempio Google con Chrome): qui arriva solo il testo.</li><li>L\'assistente propone e basta: nulla cambia finché non premi "Applica".</li></ul><p>Puoi disattivarlo quando vuoi da questo pannello. <a href="privacy.html" target="_blank" rel="noopener">Informativa sulla privacy</a></p>';
   const FERMI = { totale: 'L\'assistente ha raggiunto il tetto di spesa del mese per tutti: torna disponibile il primo del mese prossimo.', mese: 'Hai raggiunto il tuo tetto di spesa del mese: l\'assistente torna disponibile il primo del mese prossimo.', giorno: 'Hai raggiunto il tuo tetto di spesa di oggi: l\'assistente torna disponibile domani.' };
   const Voce = window.SpeechRecognition || window.webkitSpeechRecognition, tocco = !!(window.matchMedia && matchMedia('(pointer: coarse)').matches);
 
-  As.chiudi = () => { if (!ap) return; const p = ap; ap = null; p.smetti(); if (p.ferma) p.ferma.abort(); removeEventListener('resize', p.posa); document.body.classList.remove('ass-ap'); p.el.remove(); if (p.a.chiuso) p.a.chiuso(); if (p.da && p.da.isConnected) p.da.focus(); };
+  As.chiudi = () => { if (!ap) return; const p = ap; ap = null; p.smetti(); if (p.ferma) p.ferma.abort(); clearTimeout(p.segue); removeEventListener('resize', p.posa); document.body.classList.remove('ass-ap'); p.el.remove(); if (p.a.chiuso) p.a.chiuso(); if (p.da && p.da.isConnected) p.da.focus(); };
+  /* una proposta pronta è già stata pagata: prima di buttarla si chiede */
+  const lascia = async () => { const p = ap; if (!p || p.dubbio) return; if (p.fase === 'bozza' && p.bozza && !p.bozza.vuota) { p.dubbio = true; const si = await UI.conferma('Chiudi senza applicare?', 'La proposta va persa: per riaverla va chiesta di nuovo.', 'Chiudi'); p.dubbio = false; if (!si) return; } if (ap === p) As.chiudi(); };
   As.aperto = () => !!ap;
   /* a: l'adattatore; da: il pulsante che apre, dove torna il fuoco */
   As.apri = async (a, da) => {
-    if (ap) return As.chiudi();
+    if (ap) return lascia();
     const el = document.createElement('aside'), p = ap = { a, da, el, st: null, compito: a.compiti[0][0], testi: {}, sel: true, errore: '', bozza: null, ferma: null, voce: null };
     el.className = 'ass'; el.setAttribute('aria-label', 'Assistente'); el.innerHTML = '<header><h2>Assistente ' + S.i('assistente') + '</h2><span class="sp"></span><button class="ib0" data-chiudi aria-label="Chiudi l\'assistente">' + ico('x') + '</button></header><div class="ass-c"><p class="muted small">Un momento...</p></div><p class="solo-sr" role="status" aria-live="polite"></p>';
     p.posa = () => { const t = U.$('#top'); el.style.setProperty('--su', (t ? Math.max(0, t.getBoundingClientRect().bottom) : 0) + 'px'); }; p.posa(); addEventListener('resize', p.posa);
@@ -32,21 +34,25 @@
     const spesa = () => { const s = p.st; return s.master ? 'Questo mese hai usato ' + usd(s.mese.speso) + ' USD: per te non c\'è un tetto.' : 'Oggi ' + usd(s.giorno.speso) + ' di ' + usd(s.giorno.tetto) + ' USD, questo mese ' + usd(s.mese.speso) + ' di ' + usd(s.mese.tetto) + ' USD.'; };
     const modello = () => { let m = ''; try { m = localStorage.getItem('np:modello') || ''; } catch (e) { /* */ } return p.st.modelli.some((x) => x.id === m) ? m : p.st.modello; };
 
+    /* le due parti del modulo che seguono la selezione, disegnate anche da sole per non toccare il resto */
+    const parti = (am) => { const es = a.esempi(p.compito); return {
+      es: es.length ? '<div class="ass-es" role="group" aria-label="Esempi">' + es.map((x) => '<button type="button" class="chip" data-es="' + esc(x) + '">' + esc(x) + '</button>').join('') + '</div>' : '',
+      am: am.selezione ? '<div class="ass-a"><span class="muted small">Lavora su</span>' + UI.segmenti('ambito', [['sel', 'Selezione (' + am.selezione + ')'], ['tutto', am.nome]], p.sel ? 'sel' : 'tutto', 'Lavora su') + '</div>' : '<p class="muted small ass-a">Lavora su: ' + esc(am.nome.toLowerCase()) + (am.tutto ? ' (' + am.tutto + ')' : ', che è vuota') + '.</p>' }; };
+
     /* ---------- le schermate del pannello ---------- */
     function modulo(fuoco) {
-      p.fase = 'modulo'; const s = p.st, am = a.ambito(), scelta = am.selezione > 0 && p.sel, prop = p.compito !== 'riassumi', es = a.esempi(p.compito), righe = (p.testi[p.compito] || '');
-      c.innerHTML = (p.errore ? '<p class="ass-err" role="alert">' + ico('alert') + '<span>' + esc(p.errore) + '</span></p>' : '') + (s.soglia ? '<p class="ass-avv">' + ico('info') + '<span>La spesa del mese di tutta la piattaforma ha raggiunto il ' + s.soglia + '% del tetto. <a href="#/gestione" data-consumi>Vedi i consumi</a></span></p>' : '') +
+      p.fase = 'modulo'; const s = p.st, x = p.parti = parti(a.ambito()), prop = p.compito !== 'riassumi', righe = (p.testi[p.compito] || '');
+      c.innerHTML = (p.errore ? '<p class="ass-err" role="alert">' + ico('alert') + '<span>' + esc(p.errore) + (p.altra ? ' <button type="button" class="linkb" data-libera>Interrompi quella in corso</button>' : '') + '</span></p>' : '') + (s.soglia ? '<p class="ass-avv">' + ico('info') + '<span>La spesa del mese di tutta la piattaforma ha raggiunto il ' + s.soglia + '% del tetto. <a href="#/gestione" data-consumi>Vedi i consumi</a></span></p>' : '') +
         (s.pieno ? '<p class="ass-avv">' + ico('info') + '<span>' + esc(FERMI[s.pieno] || FERMI.totale) + '</span></p>' : '') +
         (a.compiti.length > 1 ? UI.segmenti('compito', a.compiti, p.compito, 'Che cosa vuoi') : '<p class="muted small">Con il ruolo Lettore puoi chiedere un riassunto; per proporre modifiche serve il ruolo Editor.</p>') +
         '<form class="ass-f"><label class="campo"><span>' + (prop && p.compito !== 'azioni' ? 'Che cosa ti serve?' : 'Indicazioni (facoltative)') + '</span><textarea name="richiesta" rows="4" maxlength="4000" placeholder="' + esc(a.segnaposto(p.compito)) + '">' + esc(righe) + '</textarea></label>' +
         '<div class="ass-v">' + (Voce ? '<button type="button" class="btn sm" data-detta aria-pressed="false">' + ico('mic') + '<span>Detta</span></button>' : tocco ? '<small class="muted">Per dettare usa il microfono della tastiera.</small>' : '') + '</div>' +
-        (es.length ? '<div class="ass-es" role="group" aria-label="Esempi">' + es.map((x) => '<button type="button" class="chip" data-es="' + esc(x) + '">' + esc(x) + '</button>').join('') + '</div>' : '') +
-        (am.selezione ? '<div class="ass-a"><span class="muted small">Lavora su</span>' + UI.segmenti('ambito', [['sel', 'Selezione (' + am.selezione + ')'], ['tutto', am.nome]], scelta ? 'sel' : 'tutto', 'Lavora su') + '</div>' : '<p class="muted small ass-a">Lavora su: ' + esc(am.nome.toLowerCase()) + (am.tutto ? ' (' + am.tutto + ')' : ', che è vuota') + '.</p>') +
+        '<div data-parte="es">' + x.es + '</div><div data-parte="am">' + x.am + '</div>' +
         '<label class="campo ass-m"><span>Modello</span><select name="modello">' + s.modelli.map((m) => '<option value="' + esc(m.id) + '"' + (m.id === modello() ? ' selected' : '') + '>' + esc(m.nome + ' - ' + m.nota) + '</option>').join('') + '</select></label>' +
         '<button class="btn pri largo"' + (s.pieno ? ' disabled' : '') + '>' + ico('spark') + ({ proponi: 'Prepara una proposta', riassumi: 'Riassumi', azioni: 'Trova le azioni' })[p.compito] + '</button></form><p class="muted small ass-p">' + spesa() + ' <button type="button" class="linkb" data-spegni>Disattiva l\'assistente</button></p>';
       if (fuoco) { const t = c.querySelector('textarea'); t.focus(); t.setSelectionRange(t.value.length, t.value.length); }
     }
-    function chiuso(titolo, frase) { p.fase = 'chiuso'; c.innerHTML = '<div class="ass-vuoto"><h3>' + esc(titolo) + '</h3><p class="muted">' + esc(frase) + '</p></div>'; }
+    function chiuso(titolo, frase, riprova) { p.fase = 'chiuso'; c.innerHTML = '<div class="ass-vuoto"><h3>' + esc(titolo) + '</h3><p class="muted">' + esc(frase) + '</p>' + (riprova ? '<button class="btn" data-riprova>Riprova</button>' : '') + '</div>'; }
     function consenso() { p.fase = 'consenso'; c.innerHTML = '<div class="ass-cons">' + CONSENSO + '<button class="btn pri largo" data-attiva>Attiva l\'assistente</button></div>'; }
     function attesa() { p.fase = 'attesa'; c.innerHTML = '<div class="ass-att"><span class="ass-giro" aria-hidden="true"></span><p data-stato>Claude sta leggendo e pensando...</p><p class="muted small">Di solito servono da pochi secondi a un minuto. Puoi continuare a lavorare: il pannello resta qui.</p><button class="btn" data-ferma>Interrompi</button></div>'; dico('Richiesta inviata'); c.querySelector('[data-ferma]').focus({ preventScroll: true }); }
     function bozza(r, costo) {
@@ -65,23 +71,23 @@
 
     /* ---------- che cosa si può fare ---------- */
     async function stato(poi) {
-      let s; try { s = await D.assistente.stato(); } catch (e) { if (vivo()) chiuso('Non raggiungibile', e.message || 'Riprova tra poco'); return; }
+      let s; try { s = await D.assistente.stato(); } catch (e) { if (!vivo()) return; /* ciò che si sapeva resta buono: chi ha scritto una richiesta non la perde */ if (p.st && poi) { p.errore = p.errore || e.message || ''; return poi(); } return chiuso('Non raggiungibile', e.message || 'Riprova tra poco', true); }
       if (!vivo()) return; p.st = s; if (!s.acceso) return chiuso('Assistente spento', 'L\'assistente non è attivo su questa piattaforma.'); if (!s.consenso) return consenso(); (poi || modulo)();
     }
     async function chiedi() {
-      p.smetti(); const richiesta = testo(), m = c.querySelector('[name=modello]').value; p.errore = '';
+      p.smetti(); const richiesta = testo(), m = c.querySelector('[name=modello]').value; p.errore = ''; p.altra = false;
       if (p.compito === 'proponi' && !richiesta) { const t = c.querySelector('textarea'); t.focus(); return UI.toast('Scrivi che cosa ti serve'); }
       const x = a.leggi(p.compito, p.sel && a.ambito().selezione > 0); if (x.errore) return UI.toast(x.errore, 'bad');
-      try { localStorage.setItem('np:modello', m); } catch (e) { /* */ }
       const ferma = p.ferma = new AbortController(); attesa(); let r;
       try { r = await D.assistente.chiedi({ doc: a.doc, compito: a.app + '.' + p.compito, modello: m, richiesta, contenuto: x.contenuto, oggi: U.oggi() }, (n) => { const e = vivo() && c.querySelector('[data-stato]'); if (e) e.textContent = n ? 'Claude sta scrivendo la risposta (' + numero(n) + ' caratteri)...' : e.textContent; }, ferma.signal); }
-      catch (e) { p.ferma = null; if (!vivo()) return; if (e.codice === 'consenso') return stato(); p.errore = e.codice === 'interrotta' ? '' : e.message || 'Richiesta non riuscita'; if (!p.errore) dico('Richiesta interrotta'); return stato(() => modulo(true)); }
+      catch (e) { p.ferma = null; if (!vivo()) return; if (e.codice === 'consenso') return stato(); p.errore = e.codice === 'interrotta' ? '' : e.message || 'Richiesta non riuscita'; p.altra = e.codice === 'occupato'; if (!p.errore) dico('Richiesta interrotta'); return stato(() => modulo(true)); }
       p.ferma = null; if (!vivo()) return; try { bozza(r.r, r.costo); } catch (e) { console.error(e); p.errore = 'La risposta è arrivata in una forma che l\'app non sa leggere: riprova'; modulo(); }
     }
+    const via = () => { p.bozza = null; p.fase = ''; c.querySelectorAll('button').forEach((x) => { x.disabled = true; }); };
     async function applica(b) {
       b.disabled = true; let e; try { e = await p.bozza.applica(c); } catch (er) { b.disabled = false; return UI.errore(er); }
       if (!e) { b.disabled = false; return; }
-      if (e.testo) UI.toast(e.testo, '', e.annulla ? { testo: 'Annulla', fai: e.annulla } : null, { durata: 8 }); p.testi[p.compito] = ''; p.bozza = null; if (vivo()) stato(() => modulo(false));
+      if (e.testo) UI.toast(e.testo, '', e.annulla ? { testo: 'Annulla', fai: e.annulla } : null, { durata: 8 }); p.testi[p.compito] = ''; via(); if (vivo()) stato(() => modulo(false));
     }
     /* dettatura del browser: il testo si aggiunge a quello scritto e si può correggere prima di mandarlo */
     function detta(b) {
@@ -91,14 +97,15 @@
       v.onerror = (e) => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') UI.toast('Il browser non ha il permesso di usare il microfono', 'bad'); else if (e.error !== 'aborted' && e.error !== 'no-speech') UI.toast('La dettatura non è disponibile in questo momento', 'bad'); };
       v.onend = () => { if (p.voce === v) p.voce = null; segno(false); }; try { v.start(); segno(true); t.focus(); } catch (e) { p.voce = null; UI.toast('La dettatura non è disponibile in questo momento', 'bad'); }
     }
-    el.addEventListener('scelta', (e) => { if (e.detail.nome === 'ambito') p.sel = e.detail.valore === 'sel'; if (e.detail.nome === 'compito') { p.smetti(); testo(); p.compito = e.detail.valore; p.errore = ''; modulo(); const g = c.querySelector('[data-seg=compito] [aria-checked=true]'); if (g) g.focus(); } });
+    el.addEventListener('scelta', (e) => { if (e.detail.nome === 'ambito') p.sel = e.detail.valore === 'sel'; if (e.detail.nome === 'compito') { p.smetti(); testo(); p.compito = e.detail.valore; p.errore = ''; p.altra = false; modulo(); const g = c.querySelector('[data-seg=compito] [aria-checked=true]'); if (g) g.focus(); } });
+    el.addEventListener('change', (e) => { if (e.target.name === 'modello') try { localStorage.setItem('np:modello', e.target.value); } catch (er) { /* */ } });
     el.addEventListener('submit', (e) => { e.preventDefault(); if (p.fase === 'modulo') chiedi(); });
-    el.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); if (p.fase !== 'attesa') As.chiudi(); } if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && e.target.name === 'richiesta') { e.preventDefault(); if (!p.st.pieno) chiedi(); } });
+    el.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); if (p.fase !== 'attesa') lascia(); } if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && e.target.name === 'richiesta') { e.preventDefault(); if (!p.st.pieno) chiedi(); } });
     el.addEventListener('click', async (e) => {
       const b = e.target.closest('button, a'); if (!b) return; const d = b.dataset;
-      if ('chiudi' in d) return As.chiudi(); if ('ferma' in d) return p.ferma && p.ferma.abort(); if ('detta' in d) return detta(b); if ('applica' in d) return applica(b);
-      if ('es' in d) { const t = c.querySelector('textarea'); t.value = d.es; t.focus(); return; }
-      if ('scarta' in d) { p.testi[p.compito] = ''; p.bozza = null; return stato(() => modulo(true)); } if ('indietro' in d) { p.bozza = null; if (p.compito === 'riassumi') p.testi.riassumi = ''; return stato(() => modulo(true)); }
+      if ('chiudi' in d) return lascia(); if ('riprova' in d) return stato(() => modulo(true)); if ('libera' in d) { b.disabled = true; try { await D.assistente.ferma(); p.errore = ''; p.altra = false; } catch (er) { b.disabled = false; return UI.errore(er); } return modulo(true); } if ('ferma' in d) return p.ferma && p.ferma.abort(); if ('detta' in d) return detta(b); if ('applica' in d) return applica(b);
+      if ('es' in d) { const t = c.querySelector('textarea'); p.smetti(); t.value = d.es; t.focus(); return; }
+      if ('scarta' in d) { p.testi[p.compito] = ''; via(); return stato(() => modulo(true)); } if ('indietro' in d) { via(); if (p.compito === 'riassumi') p.testi.riassumi = ''; return stato(() => modulo(true)); }
       if ('copia' in d) { try { await navigator.clipboard.writeText(p.copia); UI.toast('Riassunto copiato'); } catch (er) { UI.toast('Il browser non permette di copiare', 'bad'); } return; }
       if ('metti' in d) { const x = a.riassunto.fai(p.sunto); if (x) { b.disabled = true; UI.toast(x.testo, '', x.annulla ? { testo: 'Annulla', fai: x.annulla } : null); } return; }
       if ('attiva' in d) { b.disabled = true; try { await D.assistente.consenso(true); } catch (er) { b.disabled = false; return UI.errore(er); } return stato(() => modulo(true)); }
@@ -106,8 +113,11 @@
       if ('consumi' in d) S.schedaGestione = 'assistente';
       if (b.closest('[data-sceltabozza]') && p.bozza.scelta) p.bozza.scelta(b, c);
     });
-    /* la selezione può cambiare mentre il pannello è aperto: il conteggio la segue, senza toccare ciò che si sta scrivendo */
-    p.ambito = () => { if (p.fase !== 'modulo' || (el.contains(document.activeElement) && document.activeElement.name === 'richiesta')) return; const t = c.scrollTop, f = el.contains(document.activeElement); testo(); modulo(false); c.scrollTop = t; if (f) el.querySelector('[data-chiudi]').focus({ preventScroll: true }); };
+    /* la selezione può cambiare mentre il pannello è aperto, anche molte volte al secondo: conteggio ed esempi la seguono, il resto non si tocca */
+    p.ambito = () => { clearTimeout(p.segue); p.segue = setTimeout(() => {
+      if (!vivo() || p.fase !== 'modulo') return; const x = parti(a.ambito());
+      ['es', 'am'].forEach((k) => { if (x[k] === p.parti[k]) return; const q = c.querySelector('[data-parte=' + k + ']'), f = q.contains(document.activeElement) && document.activeElement.dataset.v; q.innerHTML = x[k]; if (f !== false) { const g = q.querySelector('[data-v="' + (f || '') + '"]') || c.querySelector('textarea'); g.focus({ preventScroll: true }); } }); p.parti = x;
+    }, 120); };
     return stato(() => modulo(!tocco));
   };
   As.ambito = () => { if (ap && ap.ambito) ap.ambito(); };
