@@ -344,6 +344,13 @@ const controlla = (opz) => {
     p = await entra(c2); await p.evaluate(() => { N.D.modo = 'nuvola'; N.D.accesso.lasciapassare = async (app) => { sessionStorage.setItem('prova:verso', app); return { gettone: 'gettone-di-prova-0123456789' }; }; });
     await p.locator('#selapp a[data-pos=' + ALTRA + ']').click(); await p.waitForURL('http://localhost:8123/altra-app/#/passa/gettone-di-prova-0123456789'); await p.goBack(); await p.waitForSelector('.home, .acard'); uguali(await p.evaluate(() => sessionStorage.getItem('prova:verso')), ALTRA, 'lasciapassare chiesto per l\'app di arrivo'); await c2.close();
   });
+  await prova('assistente: il pulsante c\'è solo se il server dice che la persona è abilitata; nel dubbio non c\'è', async () => {
+    const c = await nuovo(), p = await entra(c); uguali(await p.evaluate(() => N.Shell.assistente()), false, 'in modalità prova');
+    const r = await p.evaluate(async () => { const io = N.Shell.utente, modo = N.D.modo, stato = N.D.assistente.stato, esiti = []; N.D.modo = 'nuvola';
+      for (const [k, s] of [['a', { acceso: true, abilitato: false }], ['b', { acceso: true }], ['c', { acceso: false, abilitato: true }], ['d', { acceso: true, abilitato: 'sì' }], ['e', null], ['f', { acceso: true, abilitato: true }]]) { N.D.assistente.stato = async () => s; N.Shell.utente = Object.assign({}, io, { id: io.id + k }); esiti.push(await N.Shell.assistente()); }
+      N.Shell.utente = io; N.D.modo = modo; N.D.assistente.stato = stato; return esiti.join(); });
+    uguali(r, 'false,false,false,false,false,true', 'non abilitata, risposta senza il dato, assistente spento, valore strano, nessuna risposta, abilitata'); await c.close();
+  });
   await prova('selettore su telefono: nessuno scorrimento laterale; dentro un documento, o con tre posizioni, passa nel menu del profilo', async () => {
     for (const W of [320, 360]) {
       const c = await nuovo({ viewport: { width: W, height: 640 }, hasTouch: true, isMobile: true }), p = await entra(c), voci = async () => { await p.locator('.me').click(); await p.waitForSelector('.pop .menu'); const v = (await p.locator('.pop .menu button', { hasText: 'Vai a ' }).allInnerTexts()).map((t) => t.trim()).join('|'), g = (await p.evaluate(controlla, { contrasti: true })).join('; '); await p.keyboard.press('Escape'); return v + (g ? ' - ' + g : ''); };

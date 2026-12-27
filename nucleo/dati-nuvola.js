@@ -41,7 +41,7 @@
   const emetti = (m) => asc.slice().forEach((f) => { try { f(m); } catch (e) { console.error(e); } });
 
   /* una scrittura che non arriva al server lo dice chiaro, con il rimedio: mai una perdita silenziosa */
-  const LETTURE = ['condivisione.links', 'file.url', 'iris.leggiVersione', 'zeno.avanzamento', 'accessi.avvisi', 'accessi.richieste', 'documenti.avvio', 'assistente.stato', 'assistente.consumi'];
+  const LETTURE = ['condivisione.links', 'file.url', 'iris.leggiVersione', 'zeno.avanzamento', 'accessi.avvisi', 'accessi.richieste', 'documenti.avvio', 'assistente.stato', 'assistente.consumi', 'assistente.persone'];
   const scrive = (f) => f.indexOf('accesso.') !== 0 && !COPIA.includes(f) && !LETTURE.includes(f);
   const noRete = (f, causa) => errore('rete', scrive(f) ? 'Non salvato: ' + causa + '. Riprova quando torna la rete.' : causa.charAt(0).toUpperCase() + causa.slice(1) + ': riprova tra poco', { scrittura: scrive(f) });
   /* `gettone` sostituisce quello della sessione in uso (una stringa vuota: nessuno): serve alle chiamate che non riguardano
@@ -193,7 +193,7 @@
   via('iris', ['versioni', 'salvaVersione', 'leggiVersione', 'commenti', 'commenta', 'aggiornaCommento']);
   via('legami', ['crea', 'togli', 'documento', 'tutti', 'nome']);
   via('accessi', ['avvisi', 'ignora', 'invita', 'chiedi', 'segna', 'richieste', 'rispondi']);
-  via('assistente', ['stato', 'consenso', 'consumi', 'imposta', 'ferma']);
+  via('assistente', ['stato', 'consenso', 'consumi', 'imposta', 'ferma', 'persone', 'abilita']);
   /* una richiesta all'assistente: la risposta arriva a righe JSON mentre Claude lavora. avanti(caratteri scritti); `segnale` la interrompe,
      e si aspetta che il server abbia liberato il turno: così la richiesta seguente parte subito.
      Il server dà segno di sé ogni 10 secondi: se tace per 40 la connessione è caduta senza dirlo. Restituisce { r, costo }; se il flusso finisce senza una riga finale la richiesta è caduta a metà */

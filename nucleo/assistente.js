@@ -1,5 +1,5 @@
 // su richiesta: arriva con la prima apertura del pannello, non con la pagina
-/* nucleo - assistente: il pannello con cui si chiede una proposta o un riassunto a Claude, e la pagina dei consumi del master. Uguale nelle due app,
+/* nucleo - assistente: il pannello con cui si chiede una proposta o un riassunto a Claude, e le pagine del master (chi può usarlo, consumi). Uguale nelle due app,
    si carica alla prima apertura insieme a js/assistente.js, che sa leggere il documento e applicare la proposta.
    Il pannello non tocca mai il documento da solo: la proposta compare come bozza, e la applica la persona.
    L'adattatore dell'app: { app, ed, doc, compiti: [[id, nome]], ambito() -> { selezione, tutto }, esempi(compito), segnaposto(compito),
@@ -72,7 +72,7 @@
     /* ---------- che cosa si può fare ---------- */
     async function stato(poi) {
       let s; try { s = await D.assistente.stato(); } catch (e) { if (!vivo()) return; /* ciò che si sapeva resta buono: chi ha scritto una richiesta non la perde */ if (p.st && poi) { p.errore = p.errore || e.message || ''; return poi(); } return chiuso('Non raggiungibile', e.message || 'Riprova tra poco', true); }
-      if (!vivo()) return; p.st = s; if (!s.acceso) return chiuso('Assistente spento', 'L\'assistente non è attivo su questa piattaforma.'); if (!s.consenso) return consenso(); (poi || modulo)();
+      if (!vivo()) return; p.st = s; if (!s.acceso) return chiuso('Assistente spento', 'L\'assistente non è attivo su questa piattaforma.'); if (s.abilitato !== true) return chiuso('Assistente non abilitato', 'L\'assistente non è abilitato per il tuo conto: lo abilita chi gestisce la piattaforma.'); if (!s.consenso) return consenso(); (poi || modulo)();
     }
     async function chiedi() {
       p.smetti(); const richiesta = testo(), m = c.querySelector('[name=modello]').value; p.errore = ''; p.altra = false;
@@ -80,7 +80,7 @@
       const x = a.leggi(p.compito, p.sel && a.ambito().selezione > 0); if (x.errore) return UI.toast(x.errore, 'bad');
       const ferma = p.ferma = new AbortController(); attesa(); let r;
       try { r = await D.assistente.chiedi({ doc: a.doc, compito: a.app + '.' + p.compito, modello: m, richiesta, contenuto: x.contenuto, oggi: U.oggi() }, (n) => { const e = vivo() && c.querySelector('[data-stato]'); if (e) e.textContent = n ? 'Claude sta scrivendo la risposta (' + numero(n) + ' caratteri)...' : e.textContent; }, ferma.signal); }
-      catch (e) { p.ferma = null; if (!vivo()) return; if (e.codice === 'consenso') return stato(); p.errore = e.codice === 'interrotta' ? '' : e.message || 'Richiesta non riuscita'; p.altra = e.codice === 'occupato'; if (!p.errore) dico('Richiesta interrotta'); return stato(() => modulo(true)); }
+      catch (e) { p.ferma = null; if (!vivo()) return; if (e.codice === 'consenso' || e.codice === 'abilitazione') return stato(); p.errore = e.codice === 'interrotta' ? '' : e.message || 'Richiesta non riuscita'; p.altra = e.codice === 'occupato'; if (!p.errore) dico('Richiesta interrotta'); return stato(() => modulo(true)); }
       p.ferma = null; if (!vivo()) return; try { bozza(r.r, r.costo); } catch (e) { console.error(e); p.errore = 'La risposta è arrivata in una forma che l\'app non sa leggere: riprova'; modulo(); }
     }
     const via = () => { p.bozza = null; p.fase = ''; c.querySelectorAll('button').forEach((x) => { x.disabled = true; }); };
@@ -121,6 +121,35 @@
     return stato(() => modulo(!tocco));
   };
   As.ambito = () => { if (ap && ap.ambito) ap.ambito(); };
+
+  /* ---------- chi può usarlo (Gestione piattaforma) ---------- */
+  /* le persone della piattaforma con un interruttore ciascuna: chi gestisce la piattaforma lo può usare sempre, gli altri solo se abilitati qui.
+     Ciò che arriva dal server si legge con prudenza: una riga senza id non si disegna */
+  As.persone = async (el) => {
+    let pagina = 1, ricerca = '', l = [], abilitate = 0;
+    el.innerHTML = '<section class="ass-chi"><h2>Chi può usarlo</h2><p class="muted small">Chi gestisce la piattaforma può sempre usare l\'assistente. Ogni altra persona lo vede e lo usa solo dopo che la abiliti qui; l\'abilitazione si toglie quando vuoi, e i consumi restano. <b data-n></b></p>' +
+      '<form class="riga" role="search"><input type="search" name="q" placeholder="Nome o email" aria-label="Cerca tra le persone"><button class="btn">' + ico('search') + 'Cerca</button></form><div class="glist" data-l><p class="muted small">Un momento...</p></div><div class="azioni sx" data-pg></div></section>';
+    const L = el.querySelector('[data-l]'), conta = () => { el.querySelector('[data-n]').textContent = abilitate === 1 ? '1 persona abilitata.' : abilitate ? numero(abilitate) + ' persone abilitate.' : 'Nessuna persona abilitata.'; };
+    const riga = (p, i) => { const chi = p.nome || p.email || 'Senza nome'; return '<span class="dtx"><b>' + esc(chi) + (p.master ? ' <span class="chip tit">master</span>' : '') + '</b><small class="muted">' + esc([p.nome ? p.email : '', p.master ? 'Gestisce la piattaforma: lo può usare sempre' : p.abilitato ? 'Abilitata' + (p.da ? ' da ' + p.da : '') + (p.il ? ' il ' + U.dataOra(p.il) : '') : 'Non abilitata'].filter(Boolean).join(' - ')) + '</small></span>' +
+      '<label class="sw"><input type="checkbox" data-ab="' + i + '"' + (p.abilitato ? ' checked' : '') + (p.master ? ' disabled' : '') + ' aria-label="Assistente per ' + esc(chi) + '"><span>Assistente</span></label>'; };
+    const elenco = async () => {
+      let r; try { r = await D.assistente.persone(ricerca, pagina); } catch (e) { L.innerHTML = '<p class="vuoto muted">' + esc(e.message || 'Elenco non disponibile') + '</p>'; return; }
+      l = (Array.isArray(r && r.persone) ? r.persone : []).filter((p) => p && typeof p === 'object' && typeof p.id === 'string' && p.id).map((p) => ({ id: p.id, nome: typeof p.nome === 'string' ? p.nome : '', email: typeof p.email === 'string' ? p.email : '', master: p.master === true, abilitato: p.abilitato === true, il: typeof p.il === 'string' ? p.il : '', da: typeof p.da === 'string' ? p.da : '' }));
+      abilitate = +(r && r.abilitate) || 0; conta();
+      L.innerHTML = l.length ? l.map((p, i) => '<div class="dcard grow">' + riga(p, i) + '</div>').join('') : '<p class="vuoto muted">Nessuna persona' + (ricerca ? ' per questa ricerca' : '') + '.</p>';
+      el.querySelector('[data-pg]').innerHTML = (pagina > 1 || (r && r.altre)) ? '<button class="btn sm" data-p="-1"' + (pagina > 1 ? '' : ' disabled') + '>Precedenti</button><span class="muted small">Pagina ' + pagina + '</span><button class="btn sm" data-p="1"' + (r && r.altre ? '' : ' disabled') + '>Successive</button>' : '';
+    };
+    el.querySelector('form').onsubmit = (e) => { e.preventDefault(); ricerca = e.target.q.value.trim(); pagina = 1; elenco(); };
+    el.onclick = (e) => { const b = e.target.closest('[data-p]'); if (b) { pagina = Math.max(1, pagina + (+b.dataset.p)); elenco(); } };
+    el.onchange = async (e) => {
+      const b = e.target.closest('[data-ab]'), p = b && l[+b.dataset.ab]; if (!p) return; const si = b.checked, chi = p.nome || p.email || 'questa persona'; b.disabled = true;
+      try { await D.assistente.abilita(p.id, si); } catch (er) { if (b.isConnected) { b.checked = !si; b.disabled = false; } return UI.errore(er); }
+      if (p.abilitato !== si) abilitate = Math.max(0, abilitate + (si ? 1 : -1)); Object.assign(p, { abilitato: si, il: si ? new Date().toISOString() : '', da: si ? (S.utente && (S.utente.nome || S.utente.email)) || '' : '' }); conta();
+      UI.toast(si ? 'Assistente abilitato per ' + chi : 'Assistente tolto a ' + chi);
+      if (b.isConnected) { const c = b.closest('.dcard'); c.innerHTML = riga(p, +b.dataset.ab); c.querySelector('input').focus({ preventScroll: true }); }
+    };
+    return elenco();
+  };
 
   /* ---------- pagina dei consumi (Gestione piattaforma) ---------- */
   const MESI = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'], nomeMese = (m) => MESI[+m.slice(5) - 1] + ' ' + m.slice(0, 4);
