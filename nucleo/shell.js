@@ -945,10 +945,11 @@
       const css = u.endsWith('.css'), e = document.createElement(css ? 'link' : 'script'); if (css) { e.rel = 'stylesheet'; e.href = u; } else e.src = u;
       e.onload = () => ok(); e.onerror = () => { delete caricati[u]; e.remove(); no(new Error('Non si riesce a caricare una parte dell\'app: controlla la rete e riprova')); }; document.head.appendChild(e);
     }))), Promise.resolve()),
-    /* l'assistente c'è per chi ha un conto, con il server e se la piattaforma lo tiene acceso: si chiede una volta per pagina e per persona */
+    /* l'assistente c'è per chi ha un conto, con il server, se la piattaforma lo tiene acceso e se la persona è abilitata (chi gestisce la
+       piattaforma lo è sempre, gli altri quando lui li abilita): si chiede una volta per pagina e per persona */
     async assistente() {
       const io = Shell.utente && Shell.utente.id; if (!io || Shell.ospite || D.modo === 'prova') return false; if (assistente.io === io) return assistente.si;
-      try { const s = await D.assistente.stato(); Object.assign(assistente, { io, si: !!s.acceso }); return assistente.si; } catch (e) { return false; }
+      try { const s = await D.assistente.stato(); Object.assign(assistente, { io, si: !!s.acceso && s.abilitato === true }); return assistente.si; } catch (e) { return false; }
     },
     /* apre (o chiude) il pannello: `adattatore` è la funzione dell'app che lo prepara, una volta caricati i file */
     async apriAssistente(da, adattatore) {
@@ -959,7 +960,7 @@
     /* gestione della piattaforma, per il master: schede, così accanto ai documenti e al registro possono arrivarne altre. Ogni scheda ha { id, nome, disegna(el) } */
     schedeGestione: [],
     async gestione(el) {
-      const schede = [{ id: 'documenti', nome: 'Documenti', disegna: (x) => Shell.gestioneDocumenti(x) }, { id: 'registro', nome: 'Registro del master', disegna: (x) => Shell.gestioneRegistro(x) }].concat(D.modo === 'prova' ? [] : { id: 'assistente', nome: 'Assistente', disegna: async (x) => { try { await Shell.carica('nucleo/assistente.css', 'nucleo/assistente.js'); } catch (e) { return UI.errore(e); } return N.Assistente.consumi(x); } }, Shell.schedeGestione), scelta = schede.find((x) => x.id === Shell.schedaGestione) || schede[0];
+      const schede = [{ id: 'documenti', nome: 'Documenti', disegna: (x) => Shell.gestioneDocumenti(x) }, { id: 'registro', nome: 'Registro del master', disegna: (x) => Shell.gestioneRegistro(x) }].concat(D.modo === 'prova' ? [] : { id: 'assistente', nome: 'Assistente', disegna: async (x) => { try { await Shell.carica('nucleo/assistente.css', 'nucleo/assistente.js'); } catch (e) { return UI.errore(e); } x.innerHTML = '<div id="gchi"></div><div id="gcons"></div>'; return Promise.all([N.Assistente.persone(U.$('#gchi', x)), N.Assistente.consumi(U.$('#gcons', x))]); } }, Shell.schedeGestione), scelta = schede.find((x) => x.id === Shell.schedaGestione) || schede[0];
       el.innerHTML = '<div class="home gest"><div class="hhead"><div><p class="ey">Solo per chi gestisce la piattaforma</p><h1>Gestione piattaforma ' + Shell.i('gestione') + '</h1></div></div>' +
         (schede.length > 1 ? '<div class="gschede">' + UI.segmenti('scheda', schede.map((x) => [x.id, x.nome]), scelta.id, 'Sezione') + '</div>' : '') + '<div id="gcorpo"></div></div>';
       el.querySelector('.gest').addEventListener('scelta', (e) => { if (e.detail.nome === 'scheda') { Shell.schedaGestione = e.detail.valore; Shell.gestione(el); } });

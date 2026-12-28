@@ -15,6 +15,7 @@ Board di lavoro di nautargo, PWA statica pubblicata con GitHub Pages su `zeno.na
 2. **Proposte**: gruppi, elementi e sotto-elementi da una descrizione; nomi più chiari, attività scomposte, scadenze, priorità, ordine, su tutta la board o sugli elementi selezionati. Se manca la colonna per una scadenza o una priorità, la bozza propone di aggiungerla.
 3. **Che cosa non parte**: owner, link, commenti e allegati restano sul server.
 4. **Voce** e **consumi**: come in iris.
+5. **Chi può usarlo**: il master sempre; ogni altra persona solo dopo che il master l'ha abilitata da "Gestione piattaforma", scheda "Assistente". Per gli altri il pulsante non c'è.
 
 Il pannello è `nucleo/assistente.js`, uguale nelle due app; `js/assistente.js` legge la board e trasforma la proposta in operazioni. Arrivano alla prima apertura. Le prove sono nel repository iris, `prove/assistente.js`.
 

@@ -25,6 +25,9 @@
 .ass-l { list-style: none; margin: 0 0 12px; padding: 0; border: 1px solid var(--line2); border-radius: 8px; } .ass-l > li { padding: 8px 10px; border-top: 1px solid var(--line2); font-size: 14px; } .ass-l > li:first-child { border-top: 0; } .ass-l > li.sub { padding-left: 26px; } .ass-l small { display: block; color: var(--muted); } .ass-l s { color: var(--muted); }
 .ass-b h4 { margin: 12px 0 6px; font-size: 13px; font-weight: 500; color: var(--muted); } .ass-b .via b { color: var(--bad); }
 .ass-l label { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; } .ass-l input[type=checkbox] { flex: 0 0 auto; width: 18px; height: 18px; margin: 1px 0 0; accent-color: var(--verde); }
+/* chi può usarlo */
+.ass-chi { margin: 0 0 32px; } .ass-chi h2 { margin: 16px 0 6px; font-size: 18px; } .ass-chi > p { margin: 0 0 12px; max-width: 70ch; } .ass-chi .sw { flex: 0 0 auto; margin: 0; min-height: 44px; padding: 0 6px; }
+.ass-chi .dcard .dtx b { white-space: normal; overflow-wrap: anywhere; } .ass-chi .sw input:disabled { opacity: .55; cursor: default; } .ass-chi .sw:has(input:disabled) { cursor: default; }
 /* pagina dei consumi */
 .ass-mese { display: flex; align-items: center; gap: 4px; margin: 16px 0 12px; } .ass-mese h2 { margin: 0; min-width: 170px; text-align: center; font-size: 18px; } .ass-mese h2::first-letter { text-transform: uppercase; }
 .ass-tot { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; } .ass-tot > div { padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r); background: var(--sup); } .ass-tot b { display: block; font-size: 20px; }
