@@ -230,8 +230,8 @@ h1 .ibtn, h2 .ibtn { vertical-align: 4px; }
   .acard { padding: 24px 18px; } .accesso { padding: 12px; }
 }
 
-/* nucleo 0.5: logo leggibile su fondo scuro (non tocca zeno, che non usa la classe lt) */
-[data-tema=scuro] .logo .lt { stroke: rgba(233, 237, 236, .16); stroke-width: 1; }
+/* il marchio ha campi scuri: su fondo scuro un filo ne tiene il contorno */
+.logo, .boot img { border-radius: 25%; } [data-tema=scuro] .logo, [data-tema=scuro] .boot img { box-shadow: 0 0 0 1px rgba(233, 237, 236, .16); }
 /* nucleo 0.5: accesso con codice e un pulsante per ruolo */
 .acard { max-width: 420px; }
 .abrand .logo { width: 48px; height: 48px; }
