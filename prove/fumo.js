@@ -28,7 +28,7 @@ const vero = (c, m) => { if (!c) throw new Error(m); };
   await prova('avvio senza errori, schermata di accesso', async () => {
     await s.goto(URL); await s.waitForSelector('.acard'); await s.waitForTimeout(400);
     vero(caricati.includes('nucleo/config.js'), 'nucleo/config.js non caricato');
-    const ord = await s.evaluate(() => [...document.querySelectorAll('script[src]')].map((x) => x.getAttribute('src'))); uguali(ord.slice(0, 5).join(','), 'versione.js,nucleo/avvio.js,nucleo/util.js,nucleo/config.js,nucleo/kv.js', 'ordine degli script');
+    const ord = await s.evaluate(() => [...document.querySelectorAll('script[src]')].map((x) => x.getAttribute('src'))); uguali(ord.slice(0, 6).join(','), 'versione.js,js/scena.js,nucleo/avvio.js,nucleo/util.js,nucleo/config.js,nucleo/kv.js', 'ordine degli script');
     uguali(await s.evaluate(() => window.N.CONFIG.mittente), 'noreply@nautargo.com', 'N.CONFIG');
     uguali(await s.evaluate(() => typeof window.N.Shell.entrato), 'function', 'Shell.entrato');
     uguali(await s.title(), 'zeno - board di lavoro', 'titolo');
@@ -805,7 +805,7 @@ const vero = (c, m) => { if (!c) throw new Error(m); };
   console.log('15. Uso senza rete');
   await prova('service worker: si installa e mette in cache tutti i file, compreso nucleo/config.js', async () => {
     const r = await s.evaluate(async () => { await navigator.serviceWorker.register('sw.js'); await navigator.serviceWorker.ready; const t0 = Date.now(); let ks = []; while (Date.now() - t0 < 8000) { ks = await caches.keys(); if (ks.length) { const c = await caches.open(ks[0]); const q = await c.keys(); if (q.length >= 30) return { ks, n: q.length, cfg: q.some((x) => /nucleo\/config\.js$/.test(x.url)), informativa: q.some((x) => /\/privacy\.html$/.test(x.url)), nuovi: ['nucleo/modelli', 'js/partenze'].every((f) => q.some((x) => x.url.endsWith('/' + f + '.js'))) }; } await new Promise((f) => setTimeout(f, 100)); } return { ks, n: 0 }; });
-    vero(r.ks.join(',').indexOf('np:zeno:' + (await s.evaluate(() => N.APP.versione)) + ':') === 0, 'nome della memoria: ' + r.ks.join(',')); uguali(r.n, 44, 'file in memoria'); vero(r.cfg && r.nuovi, 'config.js, modelli.js e partenze.js in cache'); vero(r.informativa, 'informativa sulla privacy in cache: si legge anche senza rete');
+    vero(r.ks.join(',').indexOf('np:zeno:' + (await s.evaluate(() => N.APP.versione)) + ':') === 0, 'nome della memoria: ' + r.ks.join(',')); uguali(r.n, 45, 'file in memoria'); vero(r.cfg && r.nuovi, 'config.js, modelli.js e partenze.js in cache'); vero(r.informativa, 'informativa sulla privacy in cache: si legge anche senza rete');
   });
 
   await b.close();

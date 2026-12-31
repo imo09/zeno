@@ -67,7 +67,7 @@ const controlla = (opz) => {
     const ctx = await nuovo(null, 'predefinito'), p = await apri(ctx); await p.waitForSelector('#avvio', { state: 'visible', timeout: 3000 });
     uguali((await stato(p)).avvio, 'tempo', 'modo'); const t = await p.locator('#avvio').innerText();
     vero(t.includes(APP.nome) && t.includes('versione ' + APP.versione) && /nautargo$/.test(t.trim()), 'testi della schermata: ' + JSON.stringify(t));
-    vero(await p.locator('#avvio img.av-m').evaluate((i) => i.complete && i.naturalWidth > 0), 'marchio caricato'); vero(!(await p.locator('#avvio .av-t').isVisible()), 'l\'invito a toccare c\'è solo "a tocco"'); await p.waitForTimeout(750); /* finita l'entrata di marchio e nome */
+    vero(await p.locator('#avvio .av-m').evaluate((m) => m.querySelectorAll('svg path').length > 3 && m.getBoundingClientRect().width === 88), 'scena del marchio'); vero(!(await p.locator('#avvio .av-t').isVisible()), 'l\'invito a toccare c\'è solo "a tocco"'); await p.waitForTimeout(1500); /* finita l'entrata di marchio e nome */
     uguali((await p.evaluate(controlla, { contrasti: true })).join('; '), '', 'controlli sulla schermata');
     await attendi(async () => !(await stato(p)).c, 'uscita da sola', 3500); await p.waitForSelector('.acard'); await p.fill('[name=email]', 'a@esempio.it'); await ctx.close();
   });
