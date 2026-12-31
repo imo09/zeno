@@ -5,7 +5,7 @@
   const U = N.U, UI = N.UI, D = N.D, esc = U.esc, ico = UI.ico;
   const Z = N.Z;
 
-  const LOGO = '<svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#0E1D2A"/><rect x="7" y="9" width="12" height="3" rx="1.5" fill="#E9EDEC"/><rect x="7" y="14.5" width="18" height="3" rx="1.5" fill="#E9EDEC"/><rect x="7" y="20" width="9" height="3" rx="1.5" fill="#E9EDEC"/><circle cx="23.5" cy="10.5" r="2.3" fill="#E8A867"/></svg>';
+  const LOGO = N.Insieme.logo('zeno');
 
   /* struttura di una board nuova: due gruppi e le tre colonne più usate */
   function scheletro(extra) {

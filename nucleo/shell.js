@@ -161,7 +161,7 @@
     },
     guasto(e) {
       const c = Shell.cfg, prova = D.modo === 'prova';
-      U.$('#app').innerHTML = '<div class="accesso"><div class="acard" role="alert"><div class="abrand">' + c.logo + '<span class="abt"><b class="wm">' + esc(c.nome) + '</b><small><b>nautargo</b></small></span></div>' +
+      U.$('#app').innerHTML = '<div class="accesso"><div class="acard" role="alert"><div class="abrand"><img class="logo" src="img/marchio.svg" alt=""><span class="abt"><b class="wm">' + esc(c.nome) + '</b><small><b>nautargo</b></small></span></div>' +
         '<h2>' + (prova ? 'I dati salvati non si leggono' : esc(c.nome) + ' non riesce a partire') + '</h2><p>' + (prova ? 'Non è stato cancellato nulla: i dati restano su questo dispositivo così come sono.' : 'Non è stato cancellato nulla: i tuoi documenti restano sul server.') + '</p><p class="muted small">' + esc(e && e.message ? e.message : '') + '</p>' +
         '<div class="azioni sx"><button class="btn pri" data-c="riprova">Riprova</button>' + (prova ? '<button class="btn" data-c="senza">Continua senza salvare</button><button class="btn link" data-c="azzera">Ricomincia da capo</button>' : '') + '</div></div></div>';
       UI.posaStriscia();
@@ -305,7 +305,7 @@
     /* schermata a tutta pagina, con il marchio, per ciò che va detto fuori dall'app: un link che non vale più, un invito da accettare */
     schermo(root, titolo, testo, azioni, sotto) {
       const c = Shell.cfg;
-      root.innerHTML = '<div class="accesso"><div class="acard" role="status"><div class="abrand">' + c.logo + '<span class="abt"><b class="wm">' + esc(c.nome) + '</b><small><b>nautargo</b></small></span></div>' +
+      root.innerHTML = '<div class="accesso"><div class="acard" role="status"><div class="abrand"><img class="logo" src="img/marchio.svg" alt=""><span class="abt"><b class="wm">' + esc(c.nome) + '</b><small><b>nautargo</b></small></span></div>' +
         '<h2 class="apasso">' + esc(titolo) + '</h2><p class="muted">' + esc(testo) + '</p>' + (sotto || '') + '<div class="azioni sx">' + (azioni || []).map((a, i) => (a.href ? '<a class="btn' + (i ? '' : ' pri') + '" href="' + esc(a.href) + '">' + esc(a.testo) + '</a>' : '<button class="btn' + (i ? '' : ' pri') + '" data-i="' + i + '">' + esc(a.testo) + '</button>')).join('') + '</div></div></div>';
       UI.posaStriscia(); if (N.Avvio) N.Avvio.barra();
       root.querySelector('.azioni').onclick = (e) => { const b = e.target.closest('[data-i]'); if (b) azioni[+b.dataset.i].fai(); };
@@ -541,7 +541,7 @@
       let ultima = mem(localStorage, 'np:ultimaEmail') || '', resta = mem(localStorage, 'np:resta') !== '0';
       const bott = profili.map((x) => { const p = utentiProva.find((u) => u.id === x.utente), r = UI.ruolo(x.ruolo); return '<button class="btn pruolo" data-u="' + x.utente + '" aria-label="Entra come ' + esc(r) + ' (' + esc(p.nome) + ')"><span class="pri-ico">' + ico(x.icona || 'user') + '</span><span class="pr-tx"><b>Entra come ' + esc(r) + '</b><small class="muted">' + esc(x.desc) + '</small></span><span class="pr-pers">' + UI.avatar(p, 24) + '<small>' + esc(p.nome) + '</small></span></button>'; }).join('');
       const vecchi = !profili.length && utentiProva.length ? '<p class="ey">Prova rapida, entra come</p><div class="plist">' + utentiProva.map((p) => '<button class="btn pv" data-u="' + p.id + '">' + UI.avatar(p, 26) + '<span>' + esc(p.nome) + '</span></button>').join('') + '</div>' : '';
-      root.innerHTML = '<div class="accesso"><div class="acard"><div class="abrand">' + c.logo + '<span class="abt"><b class="wm">' + esc(c.nome) + '</b><small><b>nautargo</b></small></span></div><p class="muted">' + esc(c.motto) + '</p>' +
+      root.innerHTML = '<div class="accesso"><div class="acard"><div class="abrand"><img class="logo" src="img/marchio.svg" alt=""><span class="abt"><b class="wm">' + esc(c.nome) + '</b><small><b>nautargo</b></small></span></div><p class="muted">' + esc(c.motto) + '</p>' +
         '<div id="passo"></div>' +
         (profili.length ? '<div class="prova"><p class="ey">Prova senza email</p><p class="muted small">Ogni pulsante ti fa entrare con un ruolo diverso sui documenti di esempio</p><div class="plist">' + bott + '</div></div>' : vecchi ? '<div class="prova">' + vecchi + '</div>' : '') +
         '<p class="muted small piede">' + esc(c.nome) + ' ' + esc(Shell.versione) + ' - ' + (prova ? 'modalità prova: i dati restano su questo dispositivo' : 'accesso sicuro con codice via email o con password') + '<br><a href="privacy.html" target="_blank" rel="noopener">Informativa sulla privacy</a></p></div></div>';
@@ -628,7 +628,7 @@
     passoPassword() {
       return new Promise((ok) => {
         const c = Shell.cfg;
-        U.$('#app').innerHTML = '<div class="accesso"><div class="acard"><div class="abrand">' + c.logo + '<span class="abt"><b class="wm">' + esc(c.nome) + '</b><small><b>nautargo</b></small></span></div>' +
+        U.$('#app').innerHTML = '<div class="accesso"><div class="acard"><div class="abrand"><img class="logo" src="img/marchio.svg" alt=""><span class="abt"><b class="wm">' + esc(c.nome) + '</b><small><b>nautargo</b></small></span></div>' +
           '<h2 class="apasso">Imposta una password ' + Shell.i('accesso') + '</h2><p class="muted">Con una password entri subito, senza aspettare il codice via email. Il codice resta sempre disponibile, anche se la dimentichi.</p><div data-pw></div></div></div>';
         UI.posaStriscia(); const el = U.$('#app [data-pw]');
         Shell.moduloPassword(el, { resto: 0, dopo: 'Più tardi', suDopo: () => { Shell.passwordDopo(); ok(); }, fatto: ok });

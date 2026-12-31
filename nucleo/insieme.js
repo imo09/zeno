@@ -6,10 +6,12 @@
   const U = N.U, UI = N.UI, D = N.D, esc = U.esc, ico = UI.ico, S = () => N.Shell;
   const Insieme = N.Insieme = {};
   const NOMI = { iris: 'iris', zeno: 'zeno' }, DOC = { iris: ['lavagna', 'lavagne'], zeno: ['board', 'board'] };
-  const FORME = { iris: '<rect width="32" height="32" rx="8" fill="#0E1D2A"/><rect x="7" y="7" width="12" height="12" rx="3" fill="#E8A867"/><rect x="13" y="13" width="12" height="12" rx="3" fill="#9FCFC6"/><path d="M16 13h3v3a3 3 0 0 1-3 3h-3v-3a3 3 0 0 1 3-3z" fill="#F6EFDD"/>',
-    zeno: '<rect width="32" height="32" rx="8" fill="#0E1D2A"/><rect x="7" y="9" width="12" height="3" rx="1.5" fill="#E9EDEC"/><rect x="7" y="14.5" width="18" height="3" rx="1.5" fill="#E9EDEC"/><rect x="7" y="20" width="9" height="3" rx="1.5" fill="#E9EDEC"/><circle cx="23.5" cy="10.5" r="2.3" fill="#E8A867"/>' };
+  /* i marchi delle due app nella versione piatta, per le misure fino a 32 px; quella in rilievo, per le misure grandi, è img/marchio.svg */
+  const FORME = { iris: '<path fill="#0E1D2A" d="M41 0H46.08C57.55 0 64 6.45 64 17.92V23H41z"/><path fill="#0E1D2A" d="M0 41V46.08C0 57.55 6.45 64 17.92 64H23V41z"/><path fill="#F2A64B" d="M0 17.92C0 6.45 6.45 0 17.92 0H42.67V42.67H0z"/><path fill="#58B9A8" d="M21.33 32.85C21.33 25.48 25.48 21.33 32.85 21.33H64V46.08C64 57.55 57.55 64 46.08 64H21.33z"/><path fill="#FFF4DE" d="M21.33 32.85C21.33 25.48 25.48 21.33 32.85 21.33H42.67V31.15C42.67 38.52 38.52 42.67 31.15 42.67H21.33z"/>',
+    zeno: '<path fill="#0E1D2A" d="M0 17H64V47H0z"/><path fill="#F2A64B" d="M0 17.92C0 6.45 6.45 0 17.92 0H46.08C51.67 0 56.07 1.53 59.11 4.44L45 18H0z"/><path fill="#58B9A8" d="M64 46.08C64 57.55 57.55 64 46.08 64H17.92C12.33 64 7.93 62.47 4.89 59.56L19 46H64z"/><path fill="#FFF4DE" d="M59.11 4.44C62.31 7.48 64 12.04 64 17.92V18L24.18 46L4.89 59.56C1.69 56.52 0 51.96 0 46.08V46L39.82 18z"/>' };
+  Insieme.logo = (app) => '<svg class="logo" viewBox="0 0 64 64" aria-hidden="true">' + FORME[app] + '</svg>';
   /* il marchio di un'app, piccolo: dice da quale delle due arriva una cosa */
-  Insieme.marchio = (app) => '<svg class="mk" viewBox="0 0 32 32" role="img" aria-label="' + (NOMI[app] || '') + '">' + (FORME[app] || '') + '</svg>';
+  Insieme.marchio = (app) => '<svg class="mk" viewBox="0 0 64 64" role="img" aria-label="' + (NOMI[app] || '') + '">' + (FORME[app] || '') + '</svg>';
   const quanti = (n, app) => n + ' ' + DOC[app][n === 1 ? 0 : 1];
   const voce = (n, uno, tanti) => (n === 1 ? '1 ' + uno : n + ' ' + tanti);
 
