@@ -393,3 +393,10 @@ body:has(.zmassa.on) #toasts { bottom: 86px; }
 /* assistente: con il pannello aperto il dettaglio e la barra della selezione gli stanno accanto */
 @media (min-width: 1000px) { .ass-ap .zdet { right: 390px; } .ass-ap .zmassa { left: calc(50% - 195px); } }
 .ass-ord { margin: 6px 0 0; padding-left: 20px; } .ass-ord li { margin: 0 0 3px; } .ass-man { margin: 0 0 10px; align-items: flex-start; } .ass-man small { display: block; font-weight: 400; }
+
+/* schermata di avvio: tre righe entrano, si compattano e la diagonale le attraversa (strati in js/scena.js) */
+.av-m .t { animation: avc .1s .95s both; } .av-m .cel { animation: avf 1.05s .1s linear both; }
+.av-m .a, .av-m .b, .av-m .c { animation: riga .85s cubic-bezier(.4, .05, .2, 1) both; } .av-m .a { --y: -13%; } .av-m .b { --y: 13%; animation-delay: .16s; } .av-m .c { --y: 0%; animation-delay: .08s; }
+.av-m .d { animation: diagonale .45s .92s cubic-bezier(.3, 0, .2, 1) both; } .av-m .sd { animation: avc .3s 1.2s both; }
+@keyframes riga { 0% { opacity: 0; transform: translate(-55%, var(--y)); } 35%, 55% { opacity: 1; transform: translate(0, var(--y)); } 100% { opacity: 1; transform: none; } }
+@keyframes diagonale { from { transform: translate(-142%, 100%); } }

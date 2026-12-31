@@ -25,6 +25,7 @@ const ASSETS = [
   'js/dettaglio.js',
   'js/guida.js',
   'js/partenze.js',
+  'js/scena.js',
   'js/lavagne.js', 'js/viste.js',
   'manifest.webmanifest',
   'nucleo/aiuto.js',

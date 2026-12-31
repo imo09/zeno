@@ -169,14 +169,23 @@ body > #striscia { position: sticky; top: 0; z-index: 40; }
 #avvio { display: none; }
 [data-avvio] #avvio { position: fixed; inset: 0; z-index: 200; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; background: var(--bg); color: var(--fg); text-align: center; cursor: pointer; transition: opacity .18s; }
 [data-avvio=via] #avvio { opacity: 0; }
-#avvio .av-m { width: 88px; height: 88px; border-radius: 22px; animation: avm .45s ease-out both; }
-[data-tema=scuro] #avvio .av-m { box-shadow: 0 0 0 1px rgba(233, 237, 236, .16); }
-#avvio .wm { font-size: 40px; line-height: 1.1; animation: avn .4s .25s ease-out both; }
+/* la scena: strati sovrapposti in js/scena.js, movimenti nello stile di ogni app. Da ferma è il marchio finito */
+#avvio .av-m { position: relative; width: 88px; height: 88px; } #avvio .av-m::after { content: ''; position: absolute; inset: 0; border-radius: 22px; }
+[data-tema=scuro] #avvio .av-m::after { box-shadow: 0 0 0 1px rgba(233, 237, 236, .16); animation: avc .3s 1s both; }
+.av-m div, .av-m svg, .av-m img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; overflow: visible; }
+.av-m .r { overflow: hidden; border-radius: 22px; } .av-m .tp, .av-m .cur, .av-m .cel, #avvio::before { opacity: 0; }
+/* il fondo pieno serve finché i pezzi si muovono; poi restano solo le parti scure in vista, così il bordo è netto */
+.av-m .tp { animation: avs .01s 1.3s both; } .av-m .tq { animation: avc .01s 1.3s both; }
+#avvio::before { content: ''; position: absolute; inset: 0; background: radial-gradient(circle, #9DB0B3 1.1px, transparent 1.5px) 50% 50% / 16px 16px; animation: avf 1.25s linear both; }
+[data-tema=scuro] #avvio::before { background-image: radial-gradient(circle, #3C566A 1.1px, transparent 1.5px); }
+#avvio .wm { font-size: 40px; line-height: 1.1; animation: avn .4s 1.25s ease-out both; }
 #avvio p { margin: 0; } #avvio .av-t { display: none; color: var(--muted); margin-top: 10px; }
 [data-avvio=tocco] #avvio .av-t { display: block; }
-#avvio .av-p { position: absolute; left: 0; right: 0; bottom: max(22px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 13px; color: var(--muted); }
+#avvio .av-p { position: absolute; left: 0; right: 0; bottom: max(22px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 13px; color: var(--muted); animation: avc .4s 1.25s both; }
 #avvio .av-p b { font-family: var(--fw); font-size: 14px; color: var(--fg); }
-@keyframes avm { from { opacity: 0; transform: scale(.86); } to { opacity: 1; transform: none; } }
+@keyframes avm { from { opacity: 0; transform: scale(.86); } }
+@keyframes avc { from { opacity: 0; } to { opacity: 1; } } @keyframes avs { from { opacity: 1; } to { opacity: 0; } }
+@keyframes avf { 0%, 100% { opacity: 0; } 18%, 60% { opacity: 1; } }
 @keyframes avn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 
 @media (max-width: 720px) {
@@ -223,6 +232,7 @@ h1 .ibtn, h2 .ibtn { vertical-align: 4px; }
 
 /* riduci movimento: con l'opzione di sistema attiva le animazioni si fermano */
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; } }
+@media (prefers-reduced-motion: reduce) { #avvio *, #avvio::before, #avvio .av-m::after { animation: none !important; } }
 /* schermi stretti: nel documento il nome dell'app lascia il posto al titolo; il marchio resta e porta alla pagina iniziale */
 @media (max-width: 480px) {
   header.top.doc .brand .bt { display: none; }

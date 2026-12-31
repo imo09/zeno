@@ -6,7 +6,7 @@
   const radice = document.documentElement, APP = N.APP || {};
   const ls = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { /* senza archivio vale finché la pagina è aperta */ } return null; };
   const mq = (q) => { try { return matchMedia(q); } catch (e) { return { matches: false }; } };
-  const A = { MODI: ['tempo', 'tocco', 'no'], DURATA: 1600, scelto: ls('np:tema'), avv: ls('np:avvio') };
+  const A = { MODI: ['tempo', 'tocco', 'no'], DURATA: 2100, scelto: ls('np:tema'), avv: ls('np:avvio') };
 
   /* tema: "chiaro" o "scuro" se scelto, altrimenti quello del sistema; A.tema('scuro') ricorda la scelta anche se l'archivio non scrive */
   A.tema = (t) => {
@@ -49,9 +49,12 @@
       radice.dataset.avvio = modo;
       corpo(() => {
         el = document.createElement('div'); el.id = 'avvio';
-        const m = document.createElement('img'); m.className = 'av-m'; m.src = APP.marchio || 'img/favicon.svg'; m.alt = ''; m.width = m.height = 88;
+        /* il marchio si compone con la scena dell'app (js/scena.js); se manca, resta il disegno fermo */
+        const m = testo('div', 'av-m', ''); m.setAttribute('aria-hidden', 'true'); m.innerHTML = N.SCENA || '<img src="img/marchio.svg" alt="">';
         const p = document.createElement('p'); p.className = 'av-p'; p.append(testo('span', 'mono', APP.versione ? 'versione ' + APP.versione : ''), testo('b', '', 'nautargo'));
         el.append(m, testo('b', 'wm', APP.nome || document.title.split(' - ')[0]), testo('p', 'av-t', 'Tocca per continuare'), p);
+        /* il tempo si conta da quando la scena si muove davvero: con un avvio lento non la taglia a metà */
+        if (modo === 'tempo') el.addEventListener('animationstart', () => { if (radice.dataset.avvio === modo) { clearTimeout(orologio); orologio = setTimeout(esci, A.DURATA); } }, { once: true });
         document.body.appendChild(el);
       });
     }
