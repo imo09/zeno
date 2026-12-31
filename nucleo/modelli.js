@@ -175,7 +175,7 @@
         [0, 'Officine Riva', { fase: 'neg', chi: x.io, val: 18500, prob: 4, pc: x.g(2), ogg: 'Manutenzione annuale', orig: ['pass'], mail: { url: 'mailto:acquisti@esempio.it', testo: 'acquisti@esempio.it' } }, { desc: 'Chiedono uno sconto sul secondo anno: da decidere prima della prossima telefonata.' }],
         [0, 'Studio Lume', { fase: 'prop', chi: x.io, val: 7200, prob: 3, pc: x.g(4), ogg: 'Sito e identità visiva', orig: ['sito'] }],
         [0, 'Cantina Poggio Alto', { fase: 'prop', val: 12800, prob: 3, pc: x.g(6), ogg: 'Negozio online', orig: ['fiera'] }],
-        [0, 'Trasporti Bassi', { fase: 'cont', val: 24000, prob: 1, pc: x.g(1), ogg: 'Gestione della flotta', orig: ['tel'] }],
+        [0, 'Trasporti Bassi', { fase: 'cont', val: 24000, prob: 1, pc: x.g(0), ogg: 'Gestione della flotta', orig: ['tel'] }],
         [0, 'Farmacia Centrale', { fase: 'cont', val: 3600, prob: 2, pc: x.g(9), ogg: 'Turni e ferie', orig: ['pass'] }],
         [1, 'Panificio Tre Spighe', { fase: 'vinta', chi: x.io, val: 9400, prob: 5, ogg: 'Ordini dei negozi', orig: ['pass'] }],
         [1, 'Scuola di musica Diapason', { fase: 'vinta', val: 4800, prob: 5, ogg: 'Iscrizioni online', orig: ['sito'] }],
